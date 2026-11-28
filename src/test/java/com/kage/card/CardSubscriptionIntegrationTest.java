@@ -1,11 +1,14 @@
 package com.kage.card;
 
 import com.kage.AbstractIntegrationTest;
+import com.kage.card.application.usecase.AuthorizePurchase;
 import com.kage.card.application.usecase.CardSubscriptions;
+import com.kage.card.application.usecase.VirtualCards;
 import com.kage.card.application.usecase.IssueCard;
 import com.kage.card.application.usecase.RegisterPurchase;
 import com.kage.notification.application.usecase.ListNotifications;
 import com.kage.shared.domain.DomainTime;
+import com.kage.shared.domain.exception.BusinessRuleException;
 import com.kage.shared.domain.exception.NotFoundException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,8 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
     @Autowired RegisterPurchase registerPurchase;
     @Autowired CardSubscriptions cardSubscriptions;
     @Autowired ListNotifications listNotifications;
+    @Autowired AuthorizePurchase authorizePurchase;
+    @Autowired VirtualCards virtualCards;
 
     @AfterEach
     void resetClock() {
@@ -78,6 +83,63 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
 
     private void await(UUID customerId, String type, int count) {
         awaitUntil(() -> notifications(customerId, type).size() >= count, Duration.ofSeconds(15));
+    }
+
+    private RegisterPurchase.Output buyWithVirtual(UUID cardId, String description, String amount, LocalDate date,
+                                                   String virtualNumber) {
+        today(date);
+        return authorizePurchase.execute(new RegisterPurchase.Input(cardId, UUID.randomUUID(), description,
+                new BigDecimal(amount), date.atTime(9, 0), 1, virtualNumber));
+    }
+
+    @Test
+    void cartaoVirtualExclusivo_soCompraDaAssinatura_eApagarCancelaDeVez() {
+        Setup s = card();
+        buy(s.cardId(), "Netflix", "39.90", d(1, 15));
+        buy(s.cardId(), "Netflix", "39.90", d(2, 15));
+        UUID netflix = named(s.cardId(), "Netflix").id();
+        assertThat(named(s.cardId(), "Netflix").virtualCard()).isNull();
+
+        VirtualCards.Details virtual = cardSubscriptions.createVirtualCard(s.cardId(), netflix);
+        assertThat(virtual.number()).matches("\\d{16}");
+        assertThat(virtual.cvv()).matches("\\d{3}");
+        assertThat(virtual.kind()).isEqualTo("PERMANENT");
+        assertThat(virtual.nickname()).isEqualTo("Netflix");
+        assertThat(virtual.merchant()).isEqualTo("Netflix");
+        assertThatThrownBy(() -> cardSubscriptions.createVirtualCard(s.cardId(), netflix))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Já existe um cartão virtual exclusivo de Netflix");
+        assertThat(named(s.cardId(), "Netflix").virtualCard()).satisfies(v -> {
+            assertThat(v.virtualCardId()).isEqualTo(virtual.virtualCardId());
+            assertThat(v.maskedNumber()).endsWith(virtual.number().substring(12));
+            assertThat(v.status()).isEqualTo("ACTIVE");
+            assertThat(v.merchant()).isEqualTo("Netflix");
+        });
+        assertThat(virtualCards.list(s.cardId())).singleElement()
+                .satisfies(v -> assertThat(v.merchant()).isEqualTo("Netflix"));
+
+        // a Netflix cobra no virtual (mesmo com o descritor diferente): continua a mesma assinatura
+        RegisterPurchase.Output march = buyWithVirtual(s.cardId(), "NETFLIX.COM", "39.90", d(3, 15), virtual.number());
+        assertThat(march.virtualCardId()).isEqualTo(virtual.virtualCardId());
+        assertThat(cardSubscriptions.get(s.cardId(), netflix).charges()).hasSize(3);
+
+        // o número vazou e alguém tentou usar em outro lugar: recusada, com aviso
+        assertThatThrownBy(() -> buyWithVirtual(s.cardId(), "Loja Suspeita", "500.00", d(3, 16), virtual.number()))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Cartão virtual exclusivo de Netflix");
+        awaitUntil(() -> !notifications(s.customerId(), "CARD_PURCHASE_DECLINED").isEmpty(), Duration.ofSeconds(15));
+        assertThat(notifications(s.customerId(), "CARD_PURCHASE_DECLINED")).singleElement().satisfies(n ->
+                assertThat(n.message()).contains("Loja Suspeita").endsWith("foi recusada: Cartão virtual exclusivo de Netflix."));
+
+        // apagar o virtual cancela de vez: a próxima cobrança é recusada
+        VirtualCards.Output deleted = cardSubscriptions.deleteVirtualCard(s.cardId(), netflix);
+        assertThat(deleted.status()).isEqualTo("DELETED");
+        assertThatThrownBy(() -> buyWithVirtual(s.cardId(), "Netflix", "39.90", d(4, 15), virtual.number()))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Cartão virtual foi apagado");
+        // o nome vem da última cobrança ("NETFLIX.COM"); o id é o mesmo
+        assertThat(cardSubscriptions.get(s.cardId(), netflix).virtualCard()).isNull();
+        assertThatThrownBy(() -> cardSubscriptions.deleteVirtualCard(s.cardId(), netflix))
+                .isInstanceOf(NotFoundException.class).hasMessage("A assinatura não tem cartão virtual exclusivo");
+        // e dá para criar outro (número novo)
+        assertThat(cardSubscriptions.createVirtualCard(s.cardId(), netflix).number()).isNotEqualTo(virtual.number());
     }
 
     @Test

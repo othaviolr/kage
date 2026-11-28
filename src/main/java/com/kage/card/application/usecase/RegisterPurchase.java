@@ -182,7 +182,7 @@ public class RegisterPurchase {
         String virtualNickname = null;
         if (input.virtualCardNumber() != null) {
             if (virtualCards == null) throw new IllegalStateException("Cartões virtuais não configurados");
-            VirtualCard virtual = virtualCards.authorize(card.getId(), input.virtualCardNumber());
+            VirtualCard virtual = virtualCards.authorize(card.getId(), input.virtualCardNumber(), input.description());
             virtualCardId = virtual.id();
             virtualNickname = virtual.nickname();
         } else if (plastics != null && card.getStatus() == CardStatus.ACTIVE) {
