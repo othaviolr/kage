@@ -62,6 +62,19 @@ class VirtualCardTest {
     }
 
     @Test
+    void renomear_mantemONumero_eNormalizaOsEspacos() {
+        VirtualCard v = create(VirtualCardKind.PERMANENT);
+        VirtualCard renamed = v.rename("  Cartão   da TV ");
+        assertThat(renamed.nickname()).isEqualTo("Cartão da TV");
+        assertThat(renamed.id()).isEqualTo(v.id());
+        assertThat(renamed.numberHash()).isEqualTo(v.numberHash());
+        assertThat(renamed.status()).isEqualTo(v.status());
+        assertThatThrownBy(() -> v.rename(" ")).isInstanceOf(com.kage.shared.domain.exception.ValidationException.class);
+        assertThatThrownBy(() -> v.delete().rename("Outro"))
+                .isInstanceOf(com.kage.shared.domain.exception.BusinessRuleException.class);
+    }
+
+    @Test
     void nomeETipo_saoObrigatorios() {
         assertThatThrownBy(() -> VirtualCard.create(UUID.randomUUID(), UUID.randomUUID(), " ", VirtualCardKind.PERMANENT, "1", "h"))
                 .isInstanceOf(ValidationException.class);

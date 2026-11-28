@@ -153,7 +153,8 @@ public class CardSubscriptions {
         return item(cardId, detected);
     }
 
-    /** O cliente dá um nome à assinatura (vale na lista, nos avisos e no cartão virtual que for criado depois). */
+    /** O cliente dá um nome à assinatura (vale na lista, nos avisos e no cartão virtual exclusivo, já criado ou não). */
+    @org.springframework.transaction.annotation.Transactional
     public Item rename(UUID cardId, UUID subscriptionId, String name) {
         requireCard(cardId);
         if (name == null || name.isBlank()) throw new ValidationException("Informe o nome da assinatura");
@@ -161,14 +162,17 @@ public class CardSubscriptions {
         if (clean.length() > MAX_NAME) throw new ValidationException("Nome da assinatura com até " + MAX_NAME + " caracteres");
         SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
         dismissals.rename(cardId, detected.key(), clean, DomainTime.now());
+        if (virtualCards != null) virtualCards.renameForMerchant(cardId, detected.key(), clean); // o virtual acompanha
         return item(cardId, detected);
     }
 
-    /** Volta ao nome da 1ª cobrança. */
+    /** Volta ao nome da 1ª cobrança (o cartão virtual exclusivo também). */
+    @org.springframework.transaction.annotation.Transactional
     public Item resetName(UUID cardId, UUID subscriptionId) {
         requireCard(cardId);
         SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
         if (!dismissals.clearName(cardId, detected.key())) throw new NotFoundException("A assinatura não foi renomeada");
+        if (virtualCards != null) virtualCards.renameForMerchant(cardId, detected.key(), detected.name());
         return item(cardId, detected);
     }
 

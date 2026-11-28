@@ -35,6 +35,12 @@ public class JdbcVirtualCardMerchantRepository implements VirtualCardMerchantRep
     }
 
     @Override
+    public void rename(UUID virtualCardId, String merchantName) {
+        jdbcTemplate.update("UPDATE virtual_card_merchants SET merchant_name = ? WHERE virtual_card_id = ?",
+                merchantName, virtualCardId);
+    }
+
+    @Override
     public Map<UUID, Merchant> findByCardId(UUID cardId) {
         Map<UUID, Merchant> merchants = new HashMap<>();
         jdbcTemplate.query("SELECT virtual_card_id, merchant_key, merchant_name FROM virtual_card_merchants WHERE card_id = ?",

@@ -225,9 +225,42 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
         assertThat(virtual.nickname()).isEqualTo("Netflix Família");
         assertThat(virtual.merchant()).isEqualTo("Netflix Família");
 
+        // renomear de novo, com o virtual já criado: ele acompanha (nome e estabelecimento mostrado)
+        CardSubscriptions.Item again = cardSubscriptions.rename(s.cardId(), id, "Netflix da Casa");
+        assertThat(again.virtualCard()).satisfies(v -> {
+            assertThat(v.nickname()).isEqualTo("Netflix da Casa");
+            assertThat(v.merchant()).isEqualTo("Netflix da Casa");
+            assertThat(v.virtualCardId()).isEqualTo(virtual.virtualCardId());
+        });
+        // e continua só aceitando a Netflix (a chave não mudou)
+        assertThat(buyWithVirtual(s.cardId(), "PAYPAL *NFLX 0999", "59.90", d(4, 10), virtual.number()).virtualCardId())
+                .isEqualTo(virtual.virtualCardId());
+        assertThatThrownBy(() -> buyWithVirtual(s.cardId(), "Outra Loja", "10.00", d(4, 11), virtual.number()))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Cartão virtual exclusivo de Netflix da Casa");
+
+        // renomear só o virtual: o apelido muda, a assinatura não
+        VirtualCards.Output nick = virtualCards.rename(s.cardId(), virtual.virtualCardId(), "  Cartão   da TV ");
+        assertThat(nick.nickname()).isEqualTo("Cartão da TV");
+        assertThat(nick.merchant()).isEqualTo("Netflix da Casa");
+        assertThat(cardSubscriptions.get(s.cardId(), id).name()).isEqualTo("Netflix da Casa");
+        assertThatThrownBy(() -> virtualCards.rename(s.cardId(), virtual.virtualCardId(), " "))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class);
+        assertThatThrownBy(() -> virtualCards.rename(s.cardId(), virtual.virtualCardId(), "x".repeat(31)))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class);
+
         CardSubscriptions.Item reset = cardSubscriptions.resetName(s.cardId(), id);
         assertThat(reset.name()).isEqualTo("PAYPAL *NFLX 0123");
         assertThat(reset.renamed()).isFalse();
+        assertThat(reset.virtualCard().nickname()).isEqualTo("PAYPAL *NFLX 0123");
+        assertThat(reset.virtualCard().merchant()).isEqualTo("PAYPAL *NFLX 0123");
+
+        // apagado não muda mais de nome
+        cardSubscriptions.deleteVirtualCard(s.cardId(), id);
+        assertThatThrownBy(() -> virtualCards.rename(s.cardId(), virtual.virtualCardId(), "Outro"))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Cartão virtual já foi apagado");
+        // sem virtual vivo: só a assinatura muda
+        assertThat(cardSubscriptions.rename(s.cardId(), id, "Sem virtual").virtualCard()).isNull();
+        cardSubscriptions.resetName(s.cardId(), id);
         assertThatThrownBy(() -> cardSubscriptions.resetName(s.cardId(), id))
                 .isInstanceOf(NotFoundException.class).hasMessage("A assinatura não foi renomeada");
         assertThatThrownBy(() -> cardSubscriptions.rename(s.cardId(), id, " "))
