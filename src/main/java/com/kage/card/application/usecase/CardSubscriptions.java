@@ -13,6 +13,7 @@ import com.kage.card.domain.service.SubscriptionPolicy;
 import com.kage.card.domain.valueobject.InvoiceItem;
 import com.kage.shared.domain.DomainTime;
 import com.kage.shared.domain.exception.NotFoundException;
+import com.kage.shared.domain.exception.ValidationException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -64,8 +65,11 @@ public class CardSubscriptions {
      * @param lastPriceChange a mudança de valor mais recente; nula se nunca mudou
      * @param dismissed       o cliente disse que não é assinatura (não entra nos totais nem avisa)
      * @param virtualCard     o cartão virtual exclusivo desta assinatura (vivo); nulo se não tem
+     * @param name            o nome dado pelo cliente ou, sem ele, {@code defaultName}
+     * @param defaultName     a descrição da 1ª cobrança da sequência
+     * @param renamed         o cliente deu um nome
      */
-    public record Item(UUID id, String name, String currency, BigDecimal amount, BigDecimal monthlyCost,
+    public record Item(UUID id, String name, String defaultName, boolean renamed, String currency, BigDecimal amount, BigDecimal monthlyCost,
                        BigDecimal annualCost, String status, LocalDate firstChargeDate, LocalDate lastChargeDate,
                        LocalDate nextChargeDate, SubscriptionPolicy.PriceChange lastPriceChange, boolean dismissed,
                        List<Charge> charges, VirtualCards.Output virtualCard) {}
@@ -108,13 +112,16 @@ public class CardSubscriptions {
         this.eventPublisher = eventPublisher;
     }
 
+    static final int MAX_NAME = 40;
+
     /** Ativas primeiro, as mais caras antes; as dispensadas no fim. */
     public Output list(UUID cardId) {
         requireCard(cardId);
         LocalDate today = DomainTime.today();
         Set<String> dismissed = dismissals.findByCardId(cardId);
+        Map<String, String> names = dismissals.namesOf(cardId);
         List<Item> items = SubscriptionPolicy.detect(charges(cardId)).stream()
-                .map(d -> item(cardId, d, today, dismissed.contains(d.key())))
+                .map(d -> item(cardId, d, today, dismissed.contains(d.key()), names.get(d.key())))
                 .sorted(Comparator.comparing(Item::dismissed)
                         .thenComparing(i -> !Status.ACTIVE.name().equals(i.status()))
                         .thenComparing(Item::monthlyCost, Comparator.reverseOrder())
@@ -129,7 +136,37 @@ public class CardSubscriptions {
     public Item get(UUID cardId, UUID subscriptionId) {
         requireCard(cardId);
         SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
-        return item(cardId, detected, DomainTime.today(), dismissals.isDismissed(cardId, detected.key()));
+        return item(cardId, detected);
+    }
+
+    /** O cliente dá um nome à assinatura (vale na lista, nos avisos e no cartão virtual que for criado depois). */
+    public Item rename(UUID cardId, UUID subscriptionId, String name) {
+        requireCard(cardId);
+        if (name == null || name.isBlank()) throw new ValidationException("Informe o nome da assinatura");
+        String clean = name.strip().replaceAll("\\s+", " ");
+        if (clean.length() > MAX_NAME) throw new ValidationException("Nome da assinatura com até " + MAX_NAME + " caracteres");
+        SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
+        dismissals.rename(cardId, detected.key(), clean, DomainTime.now());
+        return item(cardId, detected);
+    }
+
+    /** Volta ao nome da 1ª cobrança. */
+    public Item resetName(UUID cardId, UUID subscriptionId) {
+        requireCard(cardId);
+        SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
+        if (!dismissals.clearName(cardId, detected.key())) throw new NotFoundException("A assinatura não foi renomeada");
+        return item(cardId, detected);
+    }
+
+    private Item item(UUID cardId, SubscriptionPolicy.Detected detected) {
+        return item(cardId, detected, DomainTime.today(), dismissals.isDismissed(cardId, detected.key()),
+                dismissals.namesOf(cardId).get(detected.key()));
+    }
+
+    /** O nome que o cliente deu ou, sem ele, o da 1ª cobrança. */
+    private String nameOf(UUID cardId, SubscriptionPolicy.Detected detected) {
+        String custom = dismissals.namesOf(cardId).get(detected.key());
+        return custom != null ? custom : detected.name();
     }
 
     /** "Não é assinatura": some dos totais e não avisa mais mudança de valor. Repetir não dá erro. */
@@ -137,7 +174,7 @@ public class CardSubscriptions {
         requireCard(cardId);
         SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
         dismissals.dismiss(cardId, detected.key(), DomainTime.now());
-        return item(cardId, detected, DomainTime.today(), true);
+        return item(cardId, detected);
     }
 
     /**
@@ -156,7 +193,7 @@ public class CardSubscriptions {
         if (monthlyLimit != null) VirtualCardLimits.validAmount(monthlyLimit);
         requireCard(cardId);
         SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
-        VirtualCards.Details virtual = virtualCards.createForMerchant(cardId, detected.key(), detected.name());
+        VirtualCards.Details virtual = virtualCards.createForMerchant(cardId, detected.key(), nameOf(cardId, detected));
         if (monthlyLimit != null) {
             if (virtualLimits == null) throw new IllegalStateException("Limite de cartão virtual não configurado");
             virtualLimits.set(cardId, virtual.virtualCardId(), monthlyLimit);
@@ -183,7 +220,7 @@ public class CardSubscriptions {
         requireCard(cardId);
         SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
         dismissals.restore(cardId, detected.key());
-        return item(cardId, detected, DomainTime.today(), false);
+        return item(cardId, detected);
     }
 
     /**
@@ -208,13 +245,13 @@ public class CardSubscriptions {
         List<SubscriptionPolicy.Charge> before = sameMerchant.stream().filter(c -> !c.purchaseId().equals(purchaseId))
                 .toList();
         if (SubscriptionPolicy.detectOne(key, before).isEmpty()) {
-            eventPublisher.publishSubscriptionDetected(cardId, idOf(cardId, key), detected.name(), charge.currency(),
+            eventPublisher.publishSubscriptionDetected(cardId, idOf(cardId, key), nameOf(cardId, detected), charge.currency(),
                     charge.amount(), monthly.multiply(BigDecimal.valueOf(12)), detected.nextChargeDate());
             return;
         }
         SubscriptionPolicy.PriceChange change = detected.latestChange().orElse(null);
         if (change == null) return;
-        eventPublisher.publishSubscriptionPriceChanged(cardId, idOf(cardId, key), detected.name(), change.currency(),
+        eventPublisher.publishSubscriptionPriceChanged(cardId, idOf(cardId, key), nameOf(cardId, detected), change.currency(),
                 change.from(), change.to(), change.percent(), monthly.multiply(BigDecimal.valueOf(12)));
     }
 
@@ -250,7 +287,7 @@ public class CardSubscriptions {
             if (days < 0 || days > REMIND_DAYS_BEFORE) continue;
             if (!dismissals.markReminded(cardId, d.key(), next, DomainTime.now())) continue;
             SubscriptionPolicy.Charge last = d.last();
-            eventPublisher.publishSubscriptionUpcoming(cardId, idOf(cardId, d.key()), d.name(), last.currency(),
+            eventPublisher.publishSubscriptionUpcoming(cardId, idOf(cardId, d.key()), nameOf(cardId, d), last.currency(),
                     last.amount(), last.cost(), next, (int) days);
             sent++;
         }
@@ -268,14 +305,15 @@ public class CardSubscriptions {
                 .orElseThrow(() -> new NotFoundException("Assinatura não encontrada"));
     }
 
-    private Item item(UUID cardId, SubscriptionPolicy.Detected d, LocalDate today, boolean dismissed) {
+    private Item item(UUID cardId, SubscriptionPolicy.Detected d, LocalDate today, boolean dismissed, String customName) {
         SubscriptionPolicy.Charge last = d.last();
         boolean active = d.activeOn(today);
         List<Charge> history = new ArrayList<>();
         for (SubscriptionPolicy.Charge c : d.charges()) {
             history.add(new Charge(c.purchaseId(), c.chargedAt().toLocalDate(), c.currency(), c.amount(), c.cost()));
         }
-        return new Item(idOf(cardId, d.key()), d.name(), last.currency(), last.amount(), last.cost(),
+        return new Item(idOf(cardId, d.key()), customName != null ? customName : d.name(), d.name(), customName != null,
+                last.currency(), last.amount(), last.cost(),
                 last.cost().multiply(BigDecimal.valueOf(12)), (active ? Status.ACTIVE : Status.INACTIVE).name(),
                 d.charges().get(0).chargedAt().toLocalDate(), last.chargedAt().toLocalDate(),
                 active ? d.nextChargeDate() : null, d.lastPriceChange().orElse(null), dismissed, List.copyOf(history),

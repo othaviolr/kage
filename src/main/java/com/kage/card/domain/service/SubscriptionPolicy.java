@@ -71,8 +71,12 @@ public final class SubscriptionPolicy {
             return charges.get(charges.size() - 1);
         }
 
+        /**
+         * O nome com que a assinatura apareceu: a descrição da 1ª cobrança da sequência. O descritor muda com o
+         * tempo ("Netflix" → "NETFLIX.COM"), o nome não; o cliente ainda pode renomear.
+         */
         public String name() {
-            return last().description().trim();
+            return charges.get(0).description().trim();
         }
 
         /** A mudança entre a penúltima e a última cobrança; vazio se o valor (ou a moeda) não mudou. */

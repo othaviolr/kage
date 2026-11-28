@@ -20,6 +20,15 @@ public interface SubscriptionDismissalRepository {
     /** @return false se não estava dispensada */
     boolean restore(UUID cardId, String merchantKey);
 
+    /** Nomes que o cliente deu às assinaturas, pela chave do estabelecimento. */
+    java.util.Map<String, String> namesOf(UUID cardId);
+
+    /** Cria ou troca o nome. */
+    void rename(UUID cardId, String merchantKey, String name, LocalDateTime at);
+
+    /** @return false se não tinha nome dado pelo cliente */
+    boolean clearName(UUID cardId, String merchantKey);
+
     /** @return false se o lembrete dessa cobrança (estabelecimento e data esperada) já saiu */
     boolean markReminded(UUID cardId, String merchantKey, java.time.LocalDate chargeDate, LocalDateTime at);
 }
