@@ -226,9 +226,14 @@ public class PaymentConfig {
     public PixEventConsumer pixEventConsumer(PixTransactionRepository pixTransactionRepository,
                                              PixRefundRepository pixRefundRepository,
                                              ProcessedEventRepository paymentProcessedEventRepository,
-                                             PixCharges pixCharges) {
+                                             PixCharges pixCharges, PixSplits pixSplits) {
         return new PixEventConsumer(pixTransactionRepository, pixRefundRepository, paymentProcessedEventRepository,
-                pixCharges);
+                pixCharges, pixSplits);
+    }
+
+    @Bean
+    public PixSplits pixSplits(JdbcTemplate jdbcTemplate, PixCharges pixCharges, PixEventPublisher pixEventPublisher) {
+        return new PixSplits(new JdbcPixSplitRepository(jdbcTemplate), pixCharges, pixEventPublisher);
     }
 
     @Bean

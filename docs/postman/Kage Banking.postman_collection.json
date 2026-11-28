@@ -35249,10 +35249,954 @@
       ]
     },
     {
-      "name": "43. Estorno de juros na contestação",
+      "name": "43. Dividir a conta com PIX",
       "item": [
         {
-          "name": "43.1.1 Criar cliente",
+          "name": "43.1.1 Criar quem organiza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/customers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Cliente Organizador\",\n  \"cpf\": \"{{spCpf}}\",\n  \"email\": \"{{spEmail}}\",\n  \"phone\": \"(41) 99999-1234\",\n  \"birthDate\": \"1990-01-01\",\n  \"street\": \"Rua das Flores\",\n  \"number\": \"1\",\n  \"complement\": \"\",\n  \"city\": \"Curitiba\",\n  \"state\": \"PR\",\n  \"zipCode\": \"80010-000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function digit(base) { let sum = 0, w = base.length + 1; for (const d of base) sum += d * w--; const r = 11 - (sum % 11); return r >= 10 ? 0 : r; }",
+                  "const base = Array.from({length: 9}, () => Math.floor(Math.random() * 10));",
+                  "if (base.every(d => d === base[0])) base[8] = (base[8] + 1) % 10;",
+                  "const d1 = digit(base), d2 = digit([...base, d1]);",
+                  "pm.collectionVariables.set('spCpf', [...base, d1, d2].join(''));",
+                  "pm.collectionVariables.set('spEmail', `kage.sp+${Date.now()}${Math.floor(Math.random()*1000)}@example.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('spCustomerId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.1.2 Aprovar KYC de quem organiza",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customers/{{spCustomerId}}/kyc/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{spCustomerId}}",
+                "kyc",
+                "approve"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.1.3 Abrir conta de quem organiza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{spCustomerId}}\",\n  \"accountType\": \"CHECKING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('spAccountId', pm.response.json().accountId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.1.4 Chave aleatória de quem organiza",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"keyType\": \"RANDOM\",\n  \"keyValue\": \"{{spPixKey}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('spPixKey', 'divide-' + pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.1.5 Criar quem paga as partes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/customers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Cliente Amigo\",\n  \"cpf\": \"{{sqCpf}}\",\n  \"email\": \"{{sqEmail}}\",\n  \"phone\": \"(41) 99999-1234\",\n  \"birthDate\": \"1990-01-01\",\n  \"street\": \"Rua das Flores\",\n  \"number\": \"1\",\n  \"complement\": \"\",\n  \"city\": \"Curitiba\",\n  \"state\": \"PR\",\n  \"zipCode\": \"80010-000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function digit(base) { let sum = 0, w = base.length + 1; for (const d of base) sum += d * w--; const r = 11 - (sum % 11); return r >= 10 ? 0 : r; }",
+                  "const base = Array.from({length: 9}, () => Math.floor(Math.random() * 10));",
+                  "if (base.every(d => d === base[0])) base[8] = (base[8] + 1) % 10;",
+                  "const d1 = digit(base), d2 = digit([...base, d1]);",
+                  "pm.collectionVariables.set('sqCpf', [...base, d1, d2].join(''));",
+                  "pm.collectionVariables.set('sqEmail', `kage.sq+${Date.now()}${Math.floor(Math.random()*1000)}@example.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('sqCustomerId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.1.6 Aprovar KYC de quem paga",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customers/{{sqCustomerId}}/kyc/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{sqCustomerId}}",
+                "kyc",
+                "approve"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.1.7 Abrir conta de quem paga",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{sqCustomerId}}\",\n  \"accountType\": \"CHECKING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('sqAccountId', pm.response.json().accountId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.1.8 Depositar 200 para quem paga",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/accounts/{{sqAccountId}}/deposit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{sqAccountId}}",
+                "deposit"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 200\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.2 Partes que não somam o total -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Churrasco\",\n  \"total\": 300,\n  \"includeMe\": false,\n  \"participants\": [\n    {\n      \"name\": \"Ana\",\n      \"amount\": 100\n    },\n    {\n      \"name\": \"Bruno\",\n      \"amount\": 150\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('As partes somam R$ 250,00, mas o total é R$ 300,00'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.3 Dividir 100 entre Ana, Bruno e quem organizou",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Pizza de sexta\",\n  \"total\": 100,\n  \"participants\": [\n    {\n      \"name\": \"Ana\"\n    },\n    {\n      \"name\": \"Bruno\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const s = pm.response.json();",
+                  "pm.test('Aberta, com a parte de quem organizou', () => { pm.expect(s.status).to.eql('OPEN'); pm.expect(s.ownerAmount).to.eql(33.33); pm.expect(s.pending).to.eql(66.67); pm.expect(s.participantCount).to.eql(2); });",
+                  "pm.test('O centavo que sobra vai para a Ana', () => pm.expect(s.participants.map(p => [p.name, p.amount, p.status])).to.eql([['Ana', 33.34, 'OPEN'], ['Bruno', 33.33, 'OPEN']]));",
+                  "pm.test('Cada parte tem o seu copia e cola', () => s.participants.forEach(p => pm.expect(p.pixCopyPaste).to.match(/^000201/)));",
+                  "pm.collectionVariables.set('spSplitId', s.id);",
+                  "pm.collectionVariables.set('spAnaCode', s.participants[0].pixCopyPaste);",
+                  "pm.collectionVariables.set('spBrunoCode', s.participants[1].pixCopyPaste);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.4 O código da Ana: valor e \"descrição - nome\"",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/copy-paste/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "copy-paste",
+                "read"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{spAnaCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Pagável, 33,34, Pizza de sexta - Ana', () => { pm.expect(r.payable).to.eql(true); pm.expect(r.amount).to.eql(33.34); pm.expect(r.description).to.eql('Pizza de sexta - Ana'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.5 Ana paga a parte dela",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{spIdem1}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/copy-paste/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "copy-paste",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{sqAccountId}}\",\n  \"code\": \"{{spAnaCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('spIdem1', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.6 Metade paga",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplitId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplitId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('1 de 2, falta a do Bruno', () => { pm.expect(s.status).to.eql('OPEN'); pm.expect(s.paidCount).to.eql(1); pm.expect(s.received).to.eql(33.34); pm.expect(s.pending).to.eql(33.33); });",
+                  "pm.test('Ana pagou', () => { pm.expect(s.participants[0].status).to.eql('PAID'); pm.expect(s.participants[0].payerName).to.eql('Cliente Amigo'); pm.expect(s.participants[1].status).to.eql('OPEN'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.7 Bruno paga a parte dele",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{spIdem2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/copy-paste/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "copy-paste",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{sqAccountId}}\",\n  \"code\": \"{{spBrunoCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('spIdem2', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.8 Todos pagaram",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplitId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplitId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('COMPLETED, 66,67 recebidos', () => { pm.expect(s.status).to.eql('COMPLETED'); pm.expect(s.received).to.eql(66.67); pm.expect(s.pending).to.eql(0); pm.expect(s.completedAt, 'chega pelo RabbitMQ; se falhar, rode de novo').to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.9 Quem organizou foi avisado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{spCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{spCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const all = pm.response.json().notifications;",
+                  "const n = all.filter(x => x.type === 'PIX_SPLIT_COMPLETED');",
+                  "pm.test('Um aviso de todos pagaram', () => { pm.expect(n.length).to.eql(1); pm.expect(n[0].title).to.eql('Conta dividida: todos pagaram'); pm.expect(n[0].message).to.eql('As 2 pessoas pagaram suas partes de \"Pizza de sexta\": R$ 66,67 recebidos.'); pm.expect(n[0].referenceId).to.eql(pm.collectionVariables.get('spSplitId')); });",
+                  "pm.test('E o Cobrança paga de cada parte', () => pm.expect(all.filter(x => x.type === 'PIX_CHARGE_PAID').length).to.eql(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.10 Cancelar a que todos pagaram -> 422",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplitId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplitId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Todos já pagaram sua parte'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.11 Churrasco: Ana 120 combinado, o resto entre Bruno e Caio",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Churrasco\",\n  \"total\": 300,\n  \"includeMe\": false,\n  \"validForDays\": 7,\n  \"participants\": [\n    {\n      \"name\": \"Ana\",\n      \"amount\": 120\n    },\n    {\n      \"name\": \"Bruno\"\n    },\n    {\n      \"name\": \"Caio\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const s = pm.response.json();",
+                  "pm.test('120, 90, 90; quem organizou não entra', () => { pm.expect(s.participants.map(p => p.amount)).to.eql([120, 90, 90]); pm.expect(s.ownerAmount).to.eql(null); pm.expect(s.expiresAt).to.match(/T23:59:59$/); });",
+                  "pm.collectionVariables.set('spSplit2Id', s.id);",
+                  "pm.collectionVariables.set('spCaioCode', s.participants[2].pixCopyPaste);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.12 Cancelar o churrasco",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit2Id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit2Id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('Cancelada, todas as partes', () => { pm.expect(s.status).to.eql('CANCELLED'); pm.expect(s.participants.map(p => p.status)).to.eql(['CANCELLED', 'CANCELLED', 'CANCELLED']); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.13 O código do Caio não paga mais",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/copy-paste/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "copy-paste",
+                "read"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{spCaioCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Não pagável', () => { pm.expect(r.payable).to.eql(false); pm.expect(r.notPayableReason).to.eql('Cobrança cancelada por quem está cobrando'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.14 As divisões de quem organizou",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits?accountId={{spAccountId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ],
+              "query": [
+                {
+                  "key": "accountId",
+                  "value": "{{spAccountId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('As duas, a mais recente antes', () => pm.expect(pm.response.json().map(s => s.description)).to.eql(['Churrasco', 'Pizza de sexta']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.15 Divisão que não existe -> 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{$guid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{$guid}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "44. Estorno de juros na contestação",
+      "item": [
+        {
+          "name": "44.1.1 Criar cliente",
           "request": {
             "method": "POST",
             "header": [
@@ -35309,7 +36253,7 @@
           ]
         },
         {
-          "name": "43.1.2 Aprovar KYC",
+          "name": "44.1.2 Aprovar KYC",
           "request": {
             "method": "PATCH",
             "header": [],
@@ -35340,7 +36284,7 @@
           ]
         },
         {
-          "name": "43.1.3 Abrir conta",
+          "name": "44.1.3 Abrir conta",
           "request": {
             "method": "POST",
             "header": [
@@ -35383,7 +36327,7 @@
           ]
         },
         {
-          "name": "43.1.4 Depositar 3000",
+          "name": "44.1.4 Depositar 3000",
           "request": {
             "method": "POST",
             "header": [
@@ -35427,7 +36371,7 @@
           ]
         },
         {
-          "name": "43.2 Emitir cartão",
+          "name": "44.2 Emitir cartão",
           "request": {
             "method": "POST",
             "header": [
@@ -35470,7 +36414,7 @@
           ]
         },
         {
-          "name": "43.3 Compra que vai ser contestada: 400 (janeiro/2037)",
+          "name": "44.3 Compra que vai ser contestada: 400 (janeiro/2037)",
           "request": {
             "method": "POST",
             "header": [
@@ -35523,7 +36467,7 @@
           ]
         },
         {
-          "name": "43.4 Outras compras: 600",
+          "name": "44.4 Outras compras: 600",
           "request": {
             "method": "POST",
             "header": [
@@ -35567,7 +36511,7 @@
           ]
         },
         {
-          "name": "43.5 Ciclo de 11/01/2037: fecha janeiro (backoffice)",
+          "name": "44.5 Ciclo de 11/01/2037: fecha janeiro (backoffice)",
           "request": {
             "method": "POST",
             "header": [],
@@ -35603,7 +36547,7 @@
           ]
         },
         {
-          "name": "43.6 Paga só 400 de 1000",
+          "name": "44.6 Paga só 400 de 1000",
           "request": {
             "method": "POST",
             "header": [
@@ -35650,7 +36594,7 @@
           ]
         },
         {
-          "name": "43.7 Ciclo de 11/02/2037: o saldo vai para o rotativo",
+          "name": "44.7 Ciclo de 11/02/2037: o saldo vai para o rotativo",
           "request": {
             "method": "POST",
             "header": [],
@@ -35686,7 +36630,7 @@
           ]
         },
         {
-          "name": "43.8 Fevereiro: 600 de saldo anterior + 84 de juros",
+          "name": "44.8 Fevereiro: 600 de saldo anterior + 84 de juros",
           "request": {
             "method": "GET",
             "header": [],
@@ -35719,7 +36663,7 @@
           ]
         },
         {
-          "name": "43.9 Contestar a compra de 400",
+          "name": "44.9 Contestar a compra de 400",
           "request": {
             "method": "POST",
             "header": [
@@ -35767,7 +36711,7 @@
           ]
         },
         {
-          "name": "43.10 Procedente: devolve os juros que a compra gerou",
+          "name": "44.10 Procedente: devolve os juros que a compra gerou",
           "request": {
             "method": "PATCH",
             "header": [
@@ -35816,7 +36760,7 @@
           ]
         },
         {
-          "name": "43.11 Fatura atual: crédito da compra + estorno dos juros",
+          "name": "44.11 Fatura atual: crédito da compra + estorno dos juros",
           "request": {
             "method": "GET",
             "header": [],

@@ -27,6 +27,8 @@ public enum NotificationType {
     PIX_AUTOMATIC_CHARGE_SCHEDULED(PIX, false),
     /** Alguém pagou uma cobrança PIX que o cliente gerou (o PIX já concluiu). */
     PIX_CHARGE_PAID(PIX, false),
+    /** Todas as partes de uma conta dividida com PIX foram pagas. */
+    PIX_SPLIT_COMPLETED(PIX, false),
     PIX_REFUND_SENT(PIX, false),
     PIX_REFUND_RECEIVED(PIX, false),
     PIX_REFUND_FAILED(PIX, true),

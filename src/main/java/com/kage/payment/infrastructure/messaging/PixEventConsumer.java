@@ -1,6 +1,7 @@
 package com.kage.payment.infrastructure.messaging;
 
 import com.kage.payment.application.usecase.PixCharges;
+import com.kage.payment.application.usecase.PixSplits;
 import com.kage.payment.domain.entity.PixRefund;
 import com.kage.payment.domain.entity.PixTransaction;
 import com.kage.payment.domain.repository.PixRefundRepository;
@@ -22,6 +23,7 @@ public class PixEventConsumer {
     private final PixRefundRepository pixRefundRepository;
     private final ProcessedEventRepository processedEventRepository;
     private final PixCharges pixCharges;
+    private final PixSplits pixSplits;
 
     public PixEventConsumer(PixTransactionRepository pixTransactionRepository,
                             PixRefundRepository pixRefundRepository,
@@ -29,10 +31,21 @@ public class PixEventConsumer {
         this(pixTransactionRepository, pixRefundRepository, processedEventRepository, null);
     }
 
-    /** @param pixCharges avisa quem cobrou quando o PIX que pagou a cobrança conclui */
     public PixEventConsumer(PixTransactionRepository pixTransactionRepository,
                             PixRefundRepository pixRefundRepository,
                             ProcessedEventRepository processedEventRepository, PixCharges pixCharges) {
+        this(pixTransactionRepository, pixRefundRepository, processedEventRepository, pixCharges, null);
+    }
+
+    /**
+     * @param pixCharges avisa quem cobrou quando o PIX que pagou a cobrança conclui
+     * @param pixSplits  e, se era a última parte de uma conta dividida, que todos pagaram
+     */
+    public PixEventConsumer(PixTransactionRepository pixTransactionRepository,
+                            PixRefundRepository pixRefundRepository,
+                            ProcessedEventRepository processedEventRepository, PixCharges pixCharges,
+                            PixSplits pixSplits) {
+        this.pixSplits = pixSplits;
         this.pixCharges = pixCharges;
         this.pixTransactionRepository = pixTransactionRepository;
         this.pixRefundRepository = pixRefundRepository;
@@ -53,6 +66,7 @@ public class PixEventConsumer {
         transaction.complete();
         pixTransactionRepository.save(transaction);
         if (pixCharges != null) pixCharges.paymentCompleted(transactionId);
+        if (pixSplits != null) pixSplits.paymentCompleted(transactionId);
     }
 
     /**

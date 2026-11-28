@@ -13,6 +13,9 @@ public interface PixEventPublisher {
     /** Um PIX que pagou uma cobrança gerada no Kage concluiu (aviso a quem cobrou). */
     void publishChargePaid(PixCharges.ChargePaid paid);
 
+    /** Todas as partes de uma conta dividida foram pagas (aviso a quem organizou). */
+    void publishSplitCompleted(PixSplits.SplitCompleted completed);
+
     /** Pede ao Account que devolva o valor do estorno de quem recebeu o PIX original para quem pagou. */
     void publishRefundApproved(PixRefund refund, PixTransaction originalTransaction);
 

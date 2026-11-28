@@ -1,0 +1,90 @@
+package com.kage.payment.infrastructure.persistence;
+
+import com.kage.payment.domain.repository.PixSplitRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public class JdbcPixSplitRepository implements PixSplitRepository {
+
+    private static final String COLUMNS =
+            "id, account_id, pix_key, description, total, owner_amount, created_at, cancelled_at, completed_at";
+
+    private static final RowMapper<Split> SPLIT = (rs, n) -> new Split(rs.getObject("id", UUID.class),
+            rs.getObject("account_id", UUID.class), rs.getString("pix_key"), rs.getString("description"),
+            rs.getBigDecimal("total"), rs.getBigDecimal("owner_amount"), rs.getTimestamp("created_at").toLocalDateTime(),
+            time(rs.getTimestamp("cancelled_at")), time(rs.getTimestamp("completed_at")));
+
+    private static final RowMapper<Part> PART = (rs, n) -> new Part(rs.getObject("split_id", UUID.class),
+            rs.getInt("position"), rs.getString("name"), rs.getBigDecimal("amount"), rs.getObject("charge_id", UUID.class));
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public JdbcPixSplitRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Override
+    public void insert(Split s, List<Part> parts) {
+        jdbcTemplate.update("INSERT INTO pix_splits (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                s.id(), s.accountId(), s.pixKey(), s.description(), s.total(), s.ownerAmount(),
+                Timestamp.valueOf(s.createdAt()), ts(s.cancelledAt()), ts(s.completedAt()));
+        for (Part p : parts) {
+            jdbcTemplate.update("INSERT INTO pix_split_parts (split_id, position, name, amount, charge_id) VALUES (?, ?, ?, ?, ?)",
+                    p.splitId(), p.position(), p.name(), p.amount(), p.chargeId());
+        }
+    }
+
+    @Override
+    public Optional<Split> findById(UUID id) {
+        return jdbcTemplate.query("SELECT " + COLUMNS + " FROM pix_splits WHERE id = ?", SPLIT, id).stream().findFirst();
+    }
+
+    @Override
+    public Optional<Split> findByIdForUpdate(UUID id) {
+        return jdbcTemplate.query("SELECT " + COLUMNS + " FROM pix_splits WHERE id = ? FOR UPDATE", SPLIT, id).stream()
+                .findFirst();
+    }
+
+    @Override
+    public List<Split> findByAccountId(UUID accountId, int limit) {
+        return jdbcTemplate.query("SELECT " + COLUMNS + " FROM pix_splits WHERE account_id = ? "
+                + "ORDER BY created_at DESC, id LIMIT ?", SPLIT, accountId, limit);
+    }
+
+    @Override
+    public List<Part> partsOf(UUID splitId) {
+        return jdbcTemplate.query("SELECT split_id, position, name, amount, charge_id FROM pix_split_parts "
+                + "WHERE split_id = ? ORDER BY position", PART, splitId);
+    }
+
+    @Override
+    public Optional<UUID> splitOfCharge(UUID chargeId) {
+        return jdbcTemplate.queryForList("SELECT split_id FROM pix_split_parts WHERE charge_id = ?", UUID.class, chargeId)
+                .stream().findFirst();
+    }
+
+    @Override
+    public void cancel(UUID id, LocalDateTime at) {
+        jdbcTemplate.update("UPDATE pix_splits SET cancelled_at = ? WHERE id = ?", Timestamp.valueOf(at), id);
+    }
+
+    @Override
+    public boolean markCompleted(UUID id, LocalDateTime at) {
+        return jdbcTemplate.update("UPDATE pix_splits SET completed_at = ? WHERE id = ? AND completed_at IS NULL",
+                Timestamp.valueOf(at), id) > 0;
+    }
+
+    private static Timestamp ts(LocalDateTime at) {
+        return at == null ? null : Timestamp.valueOf(at);
+    }
+
+    private static LocalDateTime time(Timestamp ts) {
+        return ts == null ? null : ts.toLocalDateTime();
+    }
+}

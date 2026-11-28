@@ -245,6 +245,12 @@ public class NotificationEventConsumer {
                 NotificationTemplates.scheduledPixFailed(e.amount(), e.scheduledDate(), e.reason()), e.transactionId(), messageId);
     }
 
+    @RabbitListener(queues = "notification.pix.split.completed.queue")
+    public void onPixSplitCompleted(InboundEvents.PixSplitCompleted e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toAccountOwner(e.accountId(), NotificationType.PIX_SPLIT_COMPLETED,
+                NotificationTemplates.pixSplitCompleted(e.description(), e.received(), e.participantCount()), e.splitId(), messageId);
+    }
+
     @RabbitListener(queues = "notification.pix.charge.paid.queue")
     public void onPixChargePaid(InboundEvents.PixChargePaid e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toAccountOwner(e.receiverAccountId(), NotificationType.PIX_CHARGE_PAID,
