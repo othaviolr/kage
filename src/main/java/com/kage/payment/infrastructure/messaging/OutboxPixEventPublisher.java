@@ -41,6 +41,12 @@ public class OutboxPixEventPublisher implements PixEventPublisher {
     }
 
     @Override
+    public void publishSplitCompleted(com.kage.payment.application.usecase.PixSplits.SplitCompleted c) {
+        outbox.publish("pix.exchange", "pix.split.completed", new SplitCompletedEvent(c.splitId(), c.accountId(),
+                c.description(), c.received(), c.participantCount(), DomainTime.instant()));
+    }
+
+    @Override
     public void publishScheduledPixFailed(PixTransaction transaction, String reason) {
         outbox.publish("pix.exchange", "pix.scheduled.failed", new ScheduledPixFailedEvent(transaction.getTransactionId(),
                 transaction.getSourceAccountId(), transaction.getAmount().amount(),
@@ -75,6 +81,9 @@ public class OutboxPixEventPublisher implements PixEventPublisher {
     public record ChargePaidEvent(java.util.UUID chargeId, java.util.UUID receiverAccountId,
                                   java.util.UUID transactionId, String payerName, java.math.BigDecimal amount,
                                   String message, boolean singleUse, java.time.Instant occurredAt) {}
+
+    public record SplitCompletedEvent(java.util.UUID splitId, java.util.UUID accountId, String description,
+                                      java.math.BigDecimal received, int participantCount, java.time.Instant occurredAt) {}
 
     public record ScheduledPixFailedEvent(java.util.UUID transactionId, java.util.UUID sourceAccountId,
                                           java.math.BigDecimal amount, java.time.LocalDate scheduledDate,

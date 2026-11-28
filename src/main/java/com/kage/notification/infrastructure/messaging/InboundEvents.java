@@ -123,6 +123,10 @@ public final class InboundEvents {
                                 BigDecimal amount, String message, boolean singleUse) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PixSplitCompleted(UUID splitId, UUID accountId, String description, BigDecimal received,
+                                    int participantCount) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record PixAutomaticRequested(UUID authorizationId, UUID payerAccountId, String receiverName, String description,
                                         String frequency, BigDecimal fixedAmount, LocalDate startDate) {}
 

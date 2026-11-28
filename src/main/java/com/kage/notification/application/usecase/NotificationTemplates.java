@@ -47,6 +47,13 @@ public final class NotificationTemplates {
         return new Text("Cobrança paga", who + " pagou " + money(amount) + " de " + what + ".");
     }
 
+    /** A última parte da conta dividida foi paga. */
+    public static Text pixSplitCompleted(String description, BigDecimal received, int participantCount) {
+        String who = participantCount == 1 ? "A pessoa pagou sua parte" : "As " + participantCount + " pessoas pagaram suas partes";
+        return new Text("Conta dividida: todos pagaram", who + " de \"" + description + "\": " + money(received)
+                + " recebidos.");
+    }
+
     public static Text scheduledPixFailed(BigDecimal amount, LocalDate scheduledDate, String reason) {
         return new Text("Seu PIX agendado não foi realizado", "O PIX de " + money(amount) + " agendado para "
                 + scheduledDate.format(DATE) + " não foi realizado: " + reason + ". Nenhum valor saiu da sua conta.");

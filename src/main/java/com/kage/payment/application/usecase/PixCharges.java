@@ -156,6 +156,11 @@ public class PixCharges {
         return null;
     }
 
+    /** A cobrança que esse PIX pagou, se pagou uma. */
+    Optional<UUID> chargeOfTransaction(UUID transactionId) {
+        return charges.findPaymentByTransactionId(transactionId).map(PixChargeRepository.Payment::chargeId);
+    }
+
     Charge lock(UUID chargeId) {
         return charges.findByIdForUpdate(chargeId).orElseThrow(() -> new NotFoundException("Cobrança PIX não encontrada"));
     }
@@ -216,7 +221,7 @@ public class PixCharges {
         return charges.findById(chargeId).orElseThrow(() -> new NotFoundException("Cobrança PIX não encontrada"));
     }
 
-    private static BigDecimal validAmount(BigDecimal amount) {
+    static BigDecimal validAmount(BigDecimal amount) {
         if (amount.signum() <= 0) throw new ValidationException("Valor deve ser maior que zero");
         if (amount.stripTrailingZeros().scale() > 2) throw new ValidationException("Valor com no máximo 2 casas decimais");
         if (amount.compareTo(MAX_AMOUNT) > 0) throw new ValidationException("Valor de até R$ 1.000.000,00");
