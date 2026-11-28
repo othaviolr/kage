@@ -152,6 +152,25 @@ public class VirtualCards {
         return details(virtual, numbers.numberFor(virtual.id()), merchantName(lockedOf(cardId), virtual.id()));
     }
 
+    /** Novo nome para o virtual (o número não muda). */
+    @Transactional
+    public Output rename(UUID cardId, UUID virtualCardId, String nickname) {
+        return save(find(cardId, virtualCardId).rename(nickname));
+    }
+
+    /**
+     * A assinatura do virtual exclusivo foi renomeada: o virtual vivo dela acompanha — o nome (cortado em
+     * {@value VirtualCard#MAX_NICKNAME} caracteres) e o estabelecimento mostrado. Sem virtual, nada.
+     */
+    public void renameForMerchant(UUID cardId, String merchantKey, String name) {
+        Optional<Output> live = forMerchant(cardId, merchantKey);
+        if (live.isEmpty()) return;
+        UUID id = live.get().virtualCardId();
+        String nickname = name.length() > VirtualCard.MAX_NICKNAME ? name.substring(0, VirtualCard.MAX_NICKNAME).strip() : name;
+        virtualCardRepository.update(virtualCardRepository.findById(id).orElseThrow().rename(nickname));
+        merchants.rename(id, name);
+    }
+
     @Transactional
     public Output block(UUID cardId, UUID virtualCardId) {
         return save(find(cardId, virtualCardId).block());

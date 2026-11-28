@@ -42,8 +42,8 @@ public class JdbcVirtualCardRepository implements VirtualCardRepository {
 
     @Override
     public void update(VirtualCard v) {
-        jdbcTemplate.update("UPDATE virtual_cards SET status = ?, deleted_at = ? WHERE id = ?",
-                v.status().name(), toTimestamp(v.deletedAt()), v.id());
+        jdbcTemplate.update("UPDATE virtual_cards SET status = ?, deleted_at = ?, nickname = ? WHERE id = ?",
+                v.status().name(), toTimestamp(v.deletedAt()), v.nickname(), v.id());
     }
 
     @Override

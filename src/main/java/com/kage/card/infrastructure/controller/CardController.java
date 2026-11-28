@@ -254,6 +254,17 @@ public class CardController {
         return ResponseEntity.ok(virtualCards.details(id, virtualCardId));
     }
 
+    /** Renomeia o virtual (o número não muda). */
+    @PatchMapping("/{id}/virtual-cards/{virtualCardId}")
+    public ResponseEntity<VirtualCards.Output> renameVirtualCard(@PathVariable UUID id, @PathVariable UUID virtualCardId,
+                                                                 @RequestBody VirtualCardNicknameRequest request) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.ok(virtualCards.rename(id, virtualCardId, request.nickname()));
+    }
+
+    public record VirtualCardNicknameRequest(String nickname) {
+    }
+
     @PatchMapping("/{id}/virtual-cards/{virtualCardId}/block")
     public ResponseEntity<VirtualCards.Output> blockVirtualCard(@PathVariable UUID id, @PathVariable UUID virtualCardId) {
         accessGuard.checkCard(id);

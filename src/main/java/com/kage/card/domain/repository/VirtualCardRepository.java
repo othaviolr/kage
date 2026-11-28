@@ -15,7 +15,7 @@ public interface VirtualCardRepository {
      */
     boolean insert(VirtualCard card);
 
-    /** Grava status e data de exclusão. */
+    /** Grava status, data de exclusão e nome. */
     void update(VirtualCard card);
 
     Optional<VirtualCard> findById(UUID id);

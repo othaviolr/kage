@@ -34,11 +34,7 @@ public record VirtualCard(UUID id, UUID cardId, String nickname, VirtualCardKind
     public static VirtualCard create(UUID id, UUID cardId, String nickname, VirtualCardKind kind, String lastDigits,
                                      String numberHash) {
         if (kind == null) throw new ValidationException("Informe o tipo do cartão virtual (kind): PERMANENT ou TEMPORARY");
-        String clean = nickname == null ? "" : nickname.strip();
-        if (clean.isEmpty()) throw new ValidationException("Dê um nome ao cartão virtual (nickname)");
-        if (clean.length() > MAX_NICKNAME) {
-            throw new ValidationException("Nome do cartão virtual: no máximo " + MAX_NICKNAME + " caracteres");
-        }
+        String clean = validNickname(nickname);
         LocalDateTime now = DomainTime.now();
         LocalDateTime expiresAt = kind == VirtualCardKind.TEMPORARY ? now.plus(TEMPORARY_TTL) : null;
         YearMonth expiry = kind == VirtualCardKind.TEMPORARY
@@ -65,6 +61,23 @@ public record VirtualCard(UUID id, UUID cardId, String nickname, VirtualCardKind
         if (status == VirtualCardStatus.DELETED) throw new BusinessRuleException("Cartão virtual foi apagado");
         if (isExpired(now)) throw new BusinessRuleException("Cartão virtual expirado");
         if (status == VirtualCardStatus.BLOCKED) throw new BusinessRuleException("Cartão virtual está bloqueado");
+    }
+
+    /** Sem espaços nas pontas (e os do meio, um só), de 1 a {@link #MAX_NICKNAME} caracteres. */
+    public static String validNickname(String nickname) {
+        String clean = nickname == null ? "" : nickname.strip().replaceAll("\\s+", " ");
+        if (clean.isEmpty()) throw new ValidationException("Dê um nome ao cartão virtual (nickname)");
+        if (clean.length() > MAX_NICKNAME) {
+            throw new ValidationException("Nome do cartão virtual: no máximo " + MAX_NICKNAME + " caracteres");
+        }
+        return clean;
+    }
+
+    /** Novo nome; o número e o resto continuam os mesmos. Apagado não muda mais. */
+    public VirtualCard rename(String nickname) {
+        requireNotDeleted();
+        return new VirtualCard(id, cardId, validNickname(nickname), kind, lastDigits, numberHash, expiry, status,
+                createdAt, expiresAt, deletedAt);
     }
 
     public VirtualCard block() {

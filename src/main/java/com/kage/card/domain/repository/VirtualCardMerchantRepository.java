@@ -15,6 +15,9 @@ public interface VirtualCardMerchantRepository {
 
     Optional<Merchant> find(UUID virtualCardId);
 
+    /** Troca o nome mostrado do estabelecimento (a chave, que decide as compras, não muda). */
+    void rename(UUID virtualCardId, String merchantName);
+
     /** Os presos de um cartão, pelo id do virtual. */
     Map<UUID, Merchant> findByCardId(UUID cardId);
 }
