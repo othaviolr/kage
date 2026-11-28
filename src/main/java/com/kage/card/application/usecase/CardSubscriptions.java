@@ -23,17 +23,28 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Assinaturas no cartão: as cobranças que se repetem todo mês ({@link SubscriptionPolicy}), com o custo
- * mensal e anual, a próxima cobrança esperada e a última mudança de valor. Quando uma assinatura vem
- * com valor diferente da cobrança anterior, um aviso. O cliente pode dizer que um estabelecimento não é
- * assinatura (some da lista e não avisa mais) e desfazer.
+ * mensal e anual, a próxima cobrança esperada e a última mudança de valor. Avisos: quando o Kage
+ * reconhece uma assinatura nova (a 2ª cobrança igual, um mês depois), quando ela vem com valor
+ * diferente da anterior, e até {@value #REMIND_DAYS_BEFORE} dias antes da próxima cobrança esperada
+ * ({@link #runReminders}, job diário). O cliente pode dizer que um estabelecimento não é assinatura
+ * (some da lista e não avisa mais) e desfazer.
  *
  * Fica de fora: compras parceladas, e compras contestadas (em análise ou procedentes) — não foram
  * cobradas de verdade.
  */
 public class CardSubscriptions {
+
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(CardSubscriptions.class);
+
+    /** O lembrete sai a partir de tantos dias antes da cobrança esperada (e no máximo uma vez por cobrança). */
+    public static final int REMIND_DAYS_BEFORE = 3;
+
+    /** @param reminders lembretes enviados nesta rodada */
+    public record RunOutput(LocalDate date, int cardsChecked, int reminders) {}
 
     public enum Status {
         /** Cobrou há até {@value SubscriptionPolicy#INACTIVE_AFTER_DAYS} dias. */
@@ -68,10 +79,20 @@ public class CardSubscriptions {
     private final DisputeRepository disputes;
     private final SubscriptionDismissalRepository dismissals;
     private final CardEventPublisher eventPublisher;
+    private final TransactionTemplate transactions;
 
     public CardSubscriptions(CardRepository cardRepository, InvoiceRepository invoiceRepository,
                              InternationalPurchaseRepository internationalPurchases, DisputeRepository disputes,
                              SubscriptionDismissalRepository dismissals, CardEventPublisher eventPublisher) {
+        this(cardRepository, invoiceRepository, internationalPurchases, disputes, dismissals, eventPublisher, null);
+    }
+
+    /** @param transactions a rodada de lembretes grava cada cartão na própria transação */
+    public CardSubscriptions(CardRepository cardRepository, InvoiceRepository invoiceRepository,
+                             InternationalPurchaseRepository internationalPurchases, DisputeRepository disputes,
+                             SubscriptionDismissalRepository dismissals, CardEventPublisher eventPublisher,
+                             TransactionTemplate transactions) {
+        this.transactions = transactions;
         this.cardRepository = cardRepository;
         this.invoiceRepository = invoiceRepository;
         this.internationalPurchases = internationalPurchases;
@@ -121,8 +142,10 @@ public class CardSubscriptions {
     }
 
     /**
-     * Depois de uma compra aprovada: se ela é a cobrança mais recente de uma assinatura e veio com valor
-     * diferente da anterior, avisa. Chamar dentro da transação da compra (a compra já gravada).
+     * Depois de uma compra aprovada: se ela é a cobrança mais recente de uma assinatura, avisa quando
+     * a assinatura acabou de ser reconhecida (sem esta compra não era) ou quando veio com valor diferente
+     * da anterior — nunca os dois: a assinatura nova nasce de duas cobranças iguais. Chamar dentro da
+     * transação da compra (a compra já gravada).
      */
     public void afterPurchase(UUID cardId, UUID purchaseId) {
         List<SubscriptionPolicy.Charge> all = charges(cardId);
@@ -135,11 +158,58 @@ public class CardSubscriptions {
                 .filter(c -> key.equals(SubscriptionPolicy.merchantKey(c.description()))).toList();
         SubscriptionPolicy.Detected detected = SubscriptionPolicy.detectOne(key, sameMerchant).orElse(null);
         if (detected == null || !detected.last().purchaseId().equals(purchaseId)) return;
-        SubscriptionPolicy.PriceChange change = detected.latestChange().orElse(null);
-        if (change == null || dismissals.isDismissed(cardId, key)) return;
+        if (dismissals.isDismissed(cardId, key)) return;
         BigDecimal monthly = charge.cost();
+        List<SubscriptionPolicy.Charge> before = sameMerchant.stream().filter(c -> !c.purchaseId().equals(purchaseId))
+                .toList();
+        if (SubscriptionPolicy.detectOne(key, before).isEmpty()) {
+            eventPublisher.publishSubscriptionDetected(cardId, idOf(cardId, key), detected.name(), charge.currency(),
+                    charge.amount(), monthly.multiply(BigDecimal.valueOf(12)), detected.nextChargeDate());
+            return;
+        }
+        SubscriptionPolicy.PriceChange change = detected.latestChange().orElse(null);
+        if (change == null) return;
         eventPublisher.publishSubscriptionPriceChanged(cardId, idOf(cardId, key), detected.name(), change.currency(),
                 change.from(), change.to(), change.percent(), monthly.multiply(BigDecimal.valueOf(12)));
+    }
+
+    /**
+     * Rodada diária (job ou backoffice): para cada cartão ativo, lembra das assinaturas cuja próxima
+     * cobrança esperada cai entre hoje e daqui a {@value #REMIND_DAYS_BEFORE} dias — uma vez por cobrança,
+     * então um dia sem rodada não perde o lembrete. Dispensadas e as que parecem canceladas não lembram.
+     * Cada cartão na própria transação (o lembrete e o evento no outbox juntos).
+     */
+    public RunOutput runReminders(LocalDate today) {
+        if (transactions == null) throw new IllegalStateException("Transações não configuradas");
+        List<UUID> cards = cardRepository.findActiveIds();
+        int sent = 0;
+        for (UUID cardId : cards) {
+            try {
+                Integer count = transactions.execute(tx -> remind(cardId, today));
+                sent += count == null ? 0 : count;
+            } catch (RuntimeException e) {
+                logger.warn("Lembrete de assinaturas do cartão {} fica para a próxima rodada: {}", cardId, e.getMessage());
+            }
+        }
+        if (sent > 0) logger.info("Lembretes de assinatura de {}: {}", today, sent);
+        return new RunOutput(today, cards.size(), sent);
+    }
+
+    private int remind(UUID cardId, LocalDate today) {
+        Set<String> dismissed = dismissals.findByCardId(cardId);
+        int sent = 0;
+        for (SubscriptionPolicy.Detected d : SubscriptionPolicy.detect(charges(cardId))) {
+            if (dismissed.contains(d.key()) || !d.activeOn(today)) continue;
+            LocalDate next = d.nextChargeDate();
+            long days = java.time.temporal.ChronoUnit.DAYS.between(today, next);
+            if (days < 0 || days > REMIND_DAYS_BEFORE) continue;
+            if (!dismissals.markReminded(cardId, d.key(), next, DomainTime.now())) continue;
+            SubscriptionPolicy.Charge last = d.last();
+            eventPublisher.publishSubscriptionUpcoming(cardId, idOf(cardId, d.key()), d.name(), last.currency(),
+                    last.amount(), last.cost(), next, (int) days);
+            sent++;
+        }
+        return sent;
     }
 
     /** Id estável: o mesmo estabelecimento no mesmo cartão é sempre a mesma assinatura. */

@@ -45,4 +45,13 @@ public class JdbcSubscriptionDismissalRepository implements SubscriptionDismissa
         return jdbcTemplate.update("DELETE FROM card_subscription_dismissals WHERE card_id = ? AND merchant_key = ?",
                 cardId, merchantKey) > 0;
     }
+
+    @Override
+    public boolean markReminded(UUID cardId, String merchantKey, java.time.LocalDate chargeDate, LocalDateTime at) {
+        return jdbcTemplate.update("""
+                        INSERT INTO card_subscription_reminders (card_id, merchant_key, charge_date, reminded_at)
+                        VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING
+                        """,
+                cardId, merchantKey, java.sql.Date.valueOf(chargeDate), Timestamp.valueOf(at)) > 0;
+    }
 }

@@ -107,6 +107,26 @@ public interface CardEventPublisher {
                                          java.math.BigDecimal annualCost);
 
     /**
+     * O Kage acabou de reconhecer uma assinatura (a 2ª cobrança igual). Chamar dentro da transação da compra.
+     *
+     * @param amount     na moeda do estabelecimento ({@code currency}; "BRL" em reais)
+     * @param annualCost 12 × a cobrança em reais (com IOF, se internacional)
+     */
+    void publishSubscriptionDetected(UUID cardId, UUID subscriptionId, String name, String currency,
+                                     java.math.BigDecimal amount, java.math.BigDecimal annualCost,
+                                     java.time.LocalDate nextChargeDate);
+
+    /**
+     * A próxima cobrança de uma assinatura deve vir em {@code daysLeft} dias (0 = hoje). Chamar dentro da
+     * transação da rodada do cartão.
+     *
+     * @param amount na moeda do estabelecimento; {@code cost} é a última cobrança em reais (com IOF)
+     */
+    void publishSubscriptionUpcoming(UUID cardId, UUID subscriptionId, String name, String currency,
+                                     java.math.BigDecimal amount, java.math.BigDecimal cost,
+                                     java.time.LocalDate chargeDate, int daysLeft);
+
+    /**
      * Dia de vencimento trocado. {@code transitionMonth}, {@code transitionDueDate} e
      * {@code transitionDays} são nulos quando não havia fatura aberta. Chamar dentro da transação da troca.
      */

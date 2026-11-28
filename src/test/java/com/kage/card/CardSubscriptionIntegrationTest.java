@@ -68,8 +68,92 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
     }
 
     private List<ListNotifications.Item> alerts(UUID customerId) {
+        return notifications(customerId, TYPE);
+    }
+
+    private List<ListNotifications.Item> notifications(UUID customerId, String type) {
         return listNotifications.execute(new ListNotifications.Input(customerId, false)).notifications().stream()
-                .filter(n -> n.type().equals(TYPE)).toList();
+                .filter(n -> n.type().equals(type)).toList();
+    }
+
+    private void await(UUID customerId, String type, int count) {
+        awaitUntil(() -> notifications(customerId, type).size() >= count, Duration.ofSeconds(15));
+    }
+
+    @Test
+    void segundaCobrancaIgual_avisaQueEAssinaturaNova_umaVezSo() {
+        Setup s = card();
+        String detected = "CARD_SUBSCRIPTION_DETECTED";
+        buy(s.cardId(), "Netflix", "39.90", d(1, 15));
+        buy(s.cardId(), "Mercado", "300.00", d(1, 16));
+        buy(s.cardId(), "Mercado", "300.00", d(1, 20)); // mesmo valor, mas 4 dias depois: não é mensal
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(s.customerId(), detected)).isEmpty();
+
+        buy(s.cardId(), "Netflix", "39.90", d(2, 15));
+        await(s.customerId(), detected, 1);
+        assertThat(notifications(s.customerId(), detected)).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Nova assinatura: Netflix");
+            assertThat(n.message()).isEqualTo("Netflix cobrou R$ 39,90 de novo, um mês depois: parece uma assinatura. "
+                    + "São R$ 478,80 por ano, e a próxima cobrança deve vir em 15/03. Se não for assinatura, tire da "
+                    + "lista no app.");
+        });
+
+        // as seguintes (iguais ou reajustadas) não são assinatura nova
+        buy(s.cardId(), "Netflix", "39.90", d(3, 15));
+        buy(s.cardId(), "Netflix", "44.90", d(4, 15));
+        await(s.customerId(), TYPE, 1);
+        assertThat(notifications(s.customerId(), detected)).hasSize(1);
+
+        // em dólar, o valor na moeda
+        buy(s.cardId(), "Streamly", "10.00", d(1, 3), 1, "USD");
+        buy(s.cardId(), "Streamly", "10.00", d(2, 3), 1, "USD");
+        await(s.customerId(), detected, 2);
+        assertThat(notifications(s.customerId(), detected)).anySatisfy(n -> assertThat(n.message())
+                .startsWith("Streamly cobrou USD 10,00 de novo, um mês depois: parece uma assinatura. São R$ 710,40 por ano"));
+    }
+
+    @Test
+    void lembreteAteTresDiasAntes_umaVezPorCobranca_semDispensadas() {
+        Setup s = card();
+        String upcoming = "CARD_SUBSCRIPTION_UPCOMING";
+        buy(s.cardId(), "Netflix", "39.90", d(1, 15));
+        buy(s.cardId(), "Netflix", "39.90", d(2, 15)); // próxima: 15/03
+        buy(s.cardId(), "Streamly", "10.00", d(1, 3), 1, "USD");
+        buy(s.cardId(), "Streamly", "10.00", d(2, 3), 1, "USD"); // próxima: 03/03
+        buy(s.cardId(), "Clube do Vinho", "149.00", d(1, 10));
+        buy(s.cardId(), "Clube do Vinho", "149.00", d(2, 10)); // próxima: 10/03, mas não é assinatura
+        cardSubscriptions.dismiss(s.cardId(), named(s.cardId(), "Clube do Vinho").id());
+
+        cardSubscriptions.runReminders(d(3, 3));
+        await(s.customerId(), upcoming, 1);
+        assertThat(notifications(s.customerId(), upcoming)).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Streamly cobra hoje");
+            assertThat(n.message()).isEqualTo("A próxima cobrança de Streamly, de USD 10,00 (cerca de R$ 59,20 com IOF), "
+                    + "deve vir em 03/03 no seu cartão. Se não usa mais, cancele com o estabelecimento antes.");
+        });
+
+        cardSubscriptions.runReminders(d(3, 10)); // o Clube foi dispensado; a Netflix ainda está a 5 dias
+        cardSubscriptions.runReminders(d(3, 11)); // 4 dias
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(s.customerId(), upcoming)).hasSize(1);
+
+        cardSubscriptions.runReminders(d(3, 12));
+        await(s.customerId(), upcoming, 2);
+        cardSubscriptions.runReminders(d(3, 13)); // a mesma cobrança: não lembra de novo
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(s.customerId(), upcoming)).hasSize(2).anySatisfy(n -> {
+            assertThat(n.title()).isEqualTo("Netflix cobra em 3 dias");
+            assertThat(n.message()).isEqualTo("A próxima cobrança de Netflix, de R$ 39,90, deve vir em 15/03 no seu "
+                    + "cartão. Se não usa mais, cancele com o estabelecimento antes.");
+        });
+
+        // veio a de março: a de abril lembra de novo, na véspera
+        buy(s.cardId(), "Netflix", "39.90", d(3, 15));
+        cardSubscriptions.runReminders(d(4, 14));
+        await(s.customerId(), upcoming, 3);
+        assertThat(notifications(s.customerId(), upcoming)).anySatisfy(n ->
+                assertThat(n.title()).isEqualTo("Netflix cobra amanhã"));
     }
 
     private void await(UUID customerId, int count) {

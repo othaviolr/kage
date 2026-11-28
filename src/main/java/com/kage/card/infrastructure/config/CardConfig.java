@@ -206,9 +206,34 @@ public class CardConfig {
     @Bean
     public CardSubscriptions cardSubscriptions(CardRepository cardRepository, InvoiceRepository invoiceRepository,
                                                JdbcTemplate jdbcTemplate, DisputeRepository disputeRepository,
-                                               CardEventPublisher cardEventPublisher) {
+                                               CardEventPublisher cardEventPublisher,
+                                               org.springframework.transaction.PlatformTransactionManager transactionManager) {
         return new CardSubscriptions(cardRepository, invoiceRepository, new JdbcInternationalPurchaseRepository(jdbcTemplate),
-                disputeRepository, new JdbcSubscriptionDismissalRepository(jdbcTemplate), cardEventPublisher);
+                disputeRepository, new JdbcSubscriptionDismissalRepository(jdbcTemplate), cardEventPublisher,
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager));
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "kage.subscriptions.scheduler-enabled", havingValue = "true", matchIfMissing = true)
+    public SubscriptionReminderScheduler subscriptionReminderScheduler(CardSubscriptions cardSubscriptions, Clock clock) {
+        return new SubscriptionReminderScheduler(cardSubscriptions, clock);
+    }
+
+    /** Lembrete das assinaturas: uma vez por dia, de manhã (padrão: 10:00 de Brasília). */
+    public static class SubscriptionReminderScheduler {
+        private final CardSubscriptions cardSubscriptions;
+        private final Clock clock;
+
+        SubscriptionReminderScheduler(CardSubscriptions cardSubscriptions, Clock clock) {
+            this.cardSubscriptions = cardSubscriptions;
+            this.clock = clock;
+        }
+
+        @org.springframework.scheduling.annotation.Scheduled(cron = "${kage.subscriptions.cron:0 0 10 * * *}",
+                zone = "${kage.subscriptions.zone:America/Sao_Paulo}")
+        public void run() {
+            cardSubscriptions.runReminders(java.time.LocalDate.now(clock));
+        }
     }
 
     /**

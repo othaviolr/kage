@@ -115,6 +115,22 @@ public class OutboxCardEventPublisher implements CardEventPublisher {
     }
 
     @Override
+    public void publishSubscriptionDetected(UUID cardId, UUID subscriptionId, String name, String currency,
+                                            java.math.BigDecimal amount, java.math.BigDecimal annualCost,
+                                            java.time.LocalDate nextChargeDate) {
+        outbox.publish(CardEvents.EXCHANGE, CardEvents.SUBSCRIPTION_DETECTED, new CardEvents.SubscriptionDetectedEvent(
+                cardId, subscriptionId, name, currency, amount, annualCost, nextChargeDate, DomainTime.instant()));
+    }
+
+    @Override
+    public void publishSubscriptionUpcoming(UUID cardId, UUID subscriptionId, String name, String currency,
+                                            java.math.BigDecimal amount, java.math.BigDecimal cost,
+                                            java.time.LocalDate chargeDate, int daysLeft) {
+        outbox.publish(CardEvents.EXCHANGE, CardEvents.SUBSCRIPTION_UPCOMING, new CardEvents.SubscriptionUpcomingEvent(
+                cardId, subscriptionId, name, currency, amount, cost, chargeDate, daysLeft, DomainTime.instant()));
+    }
+
+    @Override
     public void publishDueDayChanged(UUID cardId, int dueDay, int closingDay, String transitionMonth,
                                      java.time.LocalDate transitionDueDate, Long transitionDays) {
         outbox.publish(CardEvents.EXCHANGE, CardEvents.DUE_DAY_CHANGED, new CardEvents.DueDayChangedEvent(

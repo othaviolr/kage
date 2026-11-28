@@ -71,6 +71,11 @@ kage:
     scheduler-enabled: ${KAGE_BILLING_SCHEDULER_ENABLED:true}
     cron: "0 0 3 * * *"
     zone: America/Sao_Paulo
+  subscriptions:
+    # lembrete da próxima cobrança das assinaturas do cartão (até 3 dias antes)
+    scheduler-enabled: ${KAGE_SUBSCRIPTIONS_SCHEDULER_ENABLED:true}
+    cron: "0 0 10 * * *"
+    zone: America/Sao_Paulo
   savings:
     # caixinhas: rende 100% do CDI por dia útil; o job rende o dia útil anterior
     scheduler-enabled: ${KAGE_SAVINGS_SCHEDULER_ENABLED:true}
