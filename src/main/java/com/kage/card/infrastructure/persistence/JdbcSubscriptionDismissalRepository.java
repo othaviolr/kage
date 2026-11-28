@@ -1,0 +1,48 @@
+package com.kage.card.infrastructure.persistence;
+
+import com.kage.card.domain.repository.SubscriptionDismissalRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
+public class JdbcSubscriptionDismissalRepository implements SubscriptionDismissalRepository {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public JdbcSubscriptionDismissalRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Override
+    public Set<String> findByCardId(UUID cardId) {
+        return new HashSet<>(jdbcTemplate.queryForList(
+                "SELECT merchant_key FROM card_subscription_dismissals WHERE card_id = ?", String.class, cardId));
+    }
+
+    @Override
+    public boolean isDismissed(UUID cardId, String merchantKey) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM card_subscription_dismissals WHERE card_id = ? AND merchant_key = ?",
+                Integer.class, cardId, merchantKey);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public boolean dismiss(UUID cardId, String merchantKey, LocalDateTime at) {
+        return jdbcTemplate.update("""
+                        INSERT INTO card_subscription_dismissals (card_id, merchant_key, dismissed_at) VALUES (?, ?, ?)
+                        ON CONFLICT DO NOTHING
+                        """,
+                cardId, merchantKey, Timestamp.valueOf(at)) > 0;
+    }
+
+    @Override
+    public boolean restore(UUID cardId, String merchantKey) {
+        return jdbcTemplate.update("DELETE FROM card_subscription_dismissals WHERE card_id = ? AND merchant_key = ?",
+                cardId, merchantKey) > 0;
+    }
+}

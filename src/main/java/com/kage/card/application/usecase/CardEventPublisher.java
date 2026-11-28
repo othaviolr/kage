@@ -95,6 +95,18 @@ public interface CardEventPublisher {
                                     int threshold, int usagePercent, Money budget, java.math.BigDecimal spent);
 
     /**
+     * A cobrança mais recente de uma assinatura veio com valor diferente da anterior. Chamar dentro da
+     * transação da compra.
+     *
+     * @param currency   moeda do estabelecimento ({@code from}/{@code to} nela); "BRL" em reais
+     * @param percent    variação sobre o valor antigo (negativo = baixou)
+     * @param annualCost 12 × a cobrança nova em reais (com IOF, se internacional)
+     */
+    void publishSubscriptionPriceChanged(UUID cardId, UUID subscriptionId, String name, String currency,
+                                         java.math.BigDecimal from, java.math.BigDecimal to, java.math.BigDecimal percent,
+                                         java.math.BigDecimal annualCost);
+
+    /**
      * Dia de vencimento trocado. {@code transitionMonth}, {@code transitionDueDate} e
      * {@code transitionDays} são nulos quando não havia fatura aberta. Chamar dentro da transação da troca.
      */

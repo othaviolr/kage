@@ -34427,10 +34427,832 @@
       ]
     },
     {
-      "name": "42. Estorno de juros na contestação",
+      "name": "42. Assinaturas no cartão",
       "item": [
         {
           "name": "42.1.1 Criar cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/customers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Cliente Assinante\",\n  \"cpf\": \"{{asCpf}}\",\n  \"email\": \"{{asEmail}}\",\n  \"phone\": \"(41) 99999-1234\",\n  \"birthDate\": \"1990-01-01\",\n  \"street\": \"Rua das Flores\",\n  \"number\": \"1\",\n  \"complement\": \"\",\n  \"city\": \"Curitiba\",\n  \"state\": \"PR\",\n  \"zipCode\": \"80010-000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function digit(base) { let sum = 0, w = base.length + 1; for (const d of base) sum += d * w--; const r = 11 - (sum % 11); return r >= 10 ? 0 : r; }",
+                  "const base = Array.from({length: 9}, () => Math.floor(Math.random() * 10));",
+                  "if (base.every(d => d === base[0])) base[8] = (base[8] + 1) % 10;",
+                  "const d1 = digit(base), d2 = digit([...base, d1]);",
+                  "pm.collectionVariables.set('asCpf', [...base, d1, d2].join(''));",
+                  "pm.collectionVariables.set('asEmail', `kage.as+${Date.now()}${Math.floor(Math.random()*1000)}@example.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('asCustomerId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.1.2 Aprovar KYC",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customers/{{asCustomerId}}/kyc/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{asCustomerId}}",
+                "kyc",
+                "approve"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.1.3 Abrir conta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "accounts"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{asCustomerId}}\",\n  \"accountType\": \"CHECKING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('asAccountId', pm.response.json().accountId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.2 Emitir cartão",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{asCustomerId}}\",\n  \"accountId\": \"{{asAccountId}}\",\n  \"creditLimit\": 5000,\n  \"closingDay\": 10,\n  \"dueDay\": 20\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('asCardId', pm.response.json().cardId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.3 Netflix 39,90 em janeiro",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Netflix\",\n  \"amount\": 39.9,\n  \"purchasedAt\": \"2036-01-15T10:00:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.4 Netflix 39,90 em fevereiro",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Netflix\",\n  \"amount\": 39.9,\n  \"purchasedAt\": \"2036-02-15T10:00:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.5 Netflix 39,90 em março",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Netflix\",\n  \"amount\": 39.9,\n  \"purchasedAt\": \"2036-03-15T10:00:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.6 Mercado em janeiro",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Mercado Bom Preço\",\n  \"amount\": 412.3,\n  \"purchasedAt\": \"2036-01-16T10:00:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.7 Mercado em fevereiro (outro valor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Mercado Bom Preço\",\n  \"amount\": 388.15,\n  \"purchasedAt\": \"2036-02-16T10:00:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.8 Netflix 1.200 em 3x (parcelada não conta)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Netflix\",\n  \"amount\": 1200,\n  \"purchasedAt\": \"2036-03-20T10:00:00\",\n  \"installments\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.9 Streamly USD 10 em janeiro",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Streamly\",\n  \"amount\": 10,\n  \"purchasedAt\": \"2036-01-03T10:00:00\",\n  \"channel\": \"ONLINE\",\n  \"country\": \"US\",\n  \"currency\": \"USD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.10 Streamly USD 10 em fevereiro",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Streamly\",\n  \"amount\": 10,\n  \"purchasedAt\": \"2036-02-03T10:00:00\",\n  \"channel\": \"ONLINE\",\n  \"country\": \"US\",\n  \"currency\": \"USD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.11 Assinaturas: Streamly e Netflix",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const out = pm.response.json();",
+                  "pm.test('Só as duas, a mais cara antes (mercado e parcelada ficam de fora)', () => pm.expect(out.subscriptions.map(s => s.name)).to.eql(['Streamly', 'Netflix']));",
+                  "const [streamly, netflix] = out.subscriptions;",
+                  "pm.test('Streamly em dólar, custo com IOF', () => { pm.expect(streamly.currency).to.eql('USD'); pm.expect(streamly.amount).to.eql(10); pm.expect(streamly.monthlyCost).to.eql(59.2); pm.expect(streamly.annualCost).to.eql(710.4); });",
+                  "pm.test('Netflix: 3 cobranças, próxima em 15/04', () => { pm.expect(netflix.charges.length).to.eql(3); pm.expect(netflix.annualCost).to.eql(478.8); pm.expect(netflix.status).to.eql('ACTIVE'); pm.expect(netflix.nextChargeDate).to.eql('2036-04-15'); pm.expect(netflix.lastPriceChange).to.eql(null); pm.expect(netflix.dismissed).to.eql(false); });",
+                  "pm.test('Totais', () => { pm.expect(out.activeCount).to.eql(2); pm.expect(out.monthlyTotal).to.eql(99.1); pm.expect(out.annualTotal).to.eql(1189.2); });",
+                  "pm.collectionVariables.set('asStreamlyId', streamly.id);",
+                  "pm.collectionVariables.set('asNetflixId', netflix.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.12 Netflix reajustada: 44,90 em abril",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Netflix\",\n  \"amount\": 44.9,\n  \"purchasedAt\": \"2036-04-15T10:00:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.13 Uma assinatura",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asNetflixId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asNetflixId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('Mudança de valor', () => { pm.expect(s.amount).to.eql(44.9); pm.expect(s.annualCost).to.eql(538.8); pm.expect(s.lastPriceChange.from).to.eql(39.9); pm.expect(s.lastPriceChange.to).to.eql(44.9); pm.expect(s.lastPriceChange.percent).to.eql(12.5); pm.expect(s.lastPriceChange.at).to.eql('2036-04-15'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.14 Aviso do reajuste na caixa de entrada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const alerts = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_PRICE_CHANGED');",
+                  "pm.test('Um aviso só (as cobranças de mesmo valor não avisam)', () => pm.expect(alerts.length, 'chega pelo RabbitMQ; se falhar, rode de novo').to.eql(1));",
+                  "pm.test('Texto', () => { pm.expect(alerts[0].title).to.eql('Assinatura mais cara: Netflix'); pm.expect(alerts[0].message).to.eql('A cobrança de Netflix subiu de R$ 39,90 para R$ 44,90 (+12,5%). No ano, são R$ 538,80. Se você não esperava o reajuste, confira com o estabelecimento ou conteste a compra.'); pm.expect(alerts[0].referenceId).to.eql(pm.collectionVariables.get('asNetflixId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.15 Streamly não é assinatura",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}/dismissed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}",
+                "dismissed"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Dispensada', () => pm.expect(pm.response.json().dismissed).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.16 Fora dos totais, no fim da lista",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const out = pm.response.json();",
+                  "pm.test('Netflix antes, Streamly dispensada no fim', () => { pm.expect(out.subscriptions.map(s => s.name)).to.eql(['Netflix', 'Streamly']); pm.expect(out.subscriptions[1].dismissed).to.eql(true); });",
+                  "pm.test('Totais só da Netflix', () => { pm.expect(out.activeCount).to.eql(1); pm.expect(out.annualTotal).to.eql(538.8); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.17 Desfazer: Streamly volta",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}/dismissed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}",
+                "dismissed"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Não dispensada', () => pm.expect(pm.response.json().dismissed).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.18 Assinatura que não existe -> 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{$guid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{$guid}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "43. Estorno de juros na contestação",
+      "item": [
+        {
+          "name": "43.1.1 Criar cliente",
           "request": {
             "method": "POST",
             "header": [
@@ -34487,7 +35309,7 @@
           ]
         },
         {
-          "name": "42.1.2 Aprovar KYC",
+          "name": "43.1.2 Aprovar KYC",
           "request": {
             "method": "PATCH",
             "header": [],
@@ -34518,7 +35340,7 @@
           ]
         },
         {
-          "name": "42.1.3 Abrir conta",
+          "name": "43.1.3 Abrir conta",
           "request": {
             "method": "POST",
             "header": [
@@ -34561,7 +35383,7 @@
           ]
         },
         {
-          "name": "42.1.4 Depositar 3000",
+          "name": "43.1.4 Depositar 3000",
           "request": {
             "method": "POST",
             "header": [
@@ -34605,7 +35427,7 @@
           ]
         },
         {
-          "name": "42.2 Emitir cartão",
+          "name": "43.2 Emitir cartão",
           "request": {
             "method": "POST",
             "header": [
@@ -34648,7 +35470,7 @@
           ]
         },
         {
-          "name": "42.3 Compra que vai ser contestada: 400 (janeiro/2037)",
+          "name": "43.3 Compra que vai ser contestada: 400 (janeiro/2037)",
           "request": {
             "method": "POST",
             "header": [
@@ -34701,7 +35523,7 @@
           ]
         },
         {
-          "name": "42.4 Outras compras: 600",
+          "name": "43.4 Outras compras: 600",
           "request": {
             "method": "POST",
             "header": [
@@ -34745,7 +35567,7 @@
           ]
         },
         {
-          "name": "42.5 Ciclo de 11/01/2037: fecha janeiro (backoffice)",
+          "name": "43.5 Ciclo de 11/01/2037: fecha janeiro (backoffice)",
           "request": {
             "method": "POST",
             "header": [],
@@ -34781,7 +35603,7 @@
           ]
         },
         {
-          "name": "42.6 Paga só 400 de 1000",
+          "name": "43.6 Paga só 400 de 1000",
           "request": {
             "method": "POST",
             "header": [
@@ -34828,7 +35650,7 @@
           ]
         },
         {
-          "name": "42.7 Ciclo de 11/02/2037: o saldo vai para o rotativo",
+          "name": "43.7 Ciclo de 11/02/2037: o saldo vai para o rotativo",
           "request": {
             "method": "POST",
             "header": [],
@@ -34864,7 +35686,7 @@
           ]
         },
         {
-          "name": "42.8 Fevereiro: 600 de saldo anterior + 84 de juros",
+          "name": "43.8 Fevereiro: 600 de saldo anterior + 84 de juros",
           "request": {
             "method": "GET",
             "header": [],
@@ -34897,7 +35719,7 @@
           ]
         },
         {
-          "name": "42.9 Contestar a compra de 400",
+          "name": "43.9 Contestar a compra de 400",
           "request": {
             "method": "POST",
             "header": [
@@ -34945,7 +35767,7 @@
           ]
         },
         {
-          "name": "42.10 Procedente: devolve os juros que a compra gerou",
+          "name": "43.10 Procedente: devolve os juros que a compra gerou",
           "request": {
             "method": "PATCH",
             "header": [
@@ -34994,7 +35816,7 @@
           ]
         },
         {
-          "name": "42.11 Fatura atual: crédito da compra + estorno dos juros",
+          "name": "43.11 Fatura atual: crédito da compra + estorno dos juros",
           "request": {
             "method": "GET",
             "header": [],

@@ -22,6 +22,7 @@ import com.kage.card.infrastructure.boleto.InvoiceBillingBoletoGateway;
 import com.kage.card.infrastructure.pix.InvoicePixBillingGateway;
 import com.kage.payment.domain.service.PixBillingGateway;
 import com.kage.card.application.usecase.CategoryBudgets;
+import com.kage.card.application.usecase.CardSubscriptions;
 import com.kage.card.infrastructure.persistence.JdbcCategoryBudgetRepository;
 import com.kage.card.domain.repository.InvoiceRepository;
 import com.kage.card.domain.repository.VirtualCardRepository;
@@ -195,10 +196,19 @@ public class CardConfig {
                                              CardPurchaseControls cardPurchaseControls,
                                              ExchangeRateProvider exchangeRateProvider, JdbcTemplate jdbcTemplate,
                                              PurchaseCategoryRepository purchaseCategoryRepository,
-                                             CategoryBudgets categoryBudgets) {
+                                             CategoryBudgets categoryBudgets, CardSubscriptions cardSubscriptions) {
         return new RegisterPurchase(cardRepository, invoiceRepository, virtualCards, cardPlastics, cardEventPublisher,
                 limitUsageAlerts, cardPurchaseControls, exchangeRateProvider,
-                new JdbcInternationalPurchaseRepository(jdbcTemplate), purchaseCategoryRepository, categoryBudgets);
+                new JdbcInternationalPurchaseRepository(jdbcTemplate), purchaseCategoryRepository, categoryBudgets,
+                cardSubscriptions);
+    }
+
+    @Bean
+    public CardSubscriptions cardSubscriptions(CardRepository cardRepository, InvoiceRepository invoiceRepository,
+                                               JdbcTemplate jdbcTemplate, DisputeRepository disputeRepository,
+                                               CardEventPublisher cardEventPublisher) {
+        return new CardSubscriptions(cardRepository, invoiceRepository, new JdbcInternationalPurchaseRepository(jdbcTemplate),
+                disputeRepository, new JdbcSubscriptionDismissalRepository(jdbcTemplate), cardEventPublisher);
     }
 
     /**
