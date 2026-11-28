@@ -207,10 +207,11 @@ public class CardConfig {
     public CardSubscriptions cardSubscriptions(CardRepository cardRepository, InvoiceRepository invoiceRepository,
                                                JdbcTemplate jdbcTemplate, DisputeRepository disputeRepository,
                                                CardEventPublisher cardEventPublisher,
-                                               org.springframework.transaction.PlatformTransactionManager transactionManager) {
+                                               org.springframework.transaction.PlatformTransactionManager transactionManager,
+                                               VirtualCards virtualCards) {
         return new CardSubscriptions(cardRepository, invoiceRepository, new JdbcInternationalPurchaseRepository(jdbcTemplate),
                 disputeRepository, new JdbcSubscriptionDismissalRepository(jdbcTemplate), cardEventPublisher,
-                new org.springframework.transaction.support.TransactionTemplate(transactionManager));
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager), virtualCards);
     }
 
     @Bean
@@ -322,8 +323,9 @@ public class CardConfig {
 
     @Bean
     public VirtualCards virtualCards(CardRepository cardRepository, VirtualCardRepository virtualCardRepository,
-                                     CardNumberService cardNumberService) {
-        return new VirtualCards(cardRepository, virtualCardRepository, cardNumberService);
+                                     CardNumberService cardNumberService, JdbcTemplate jdbcTemplate) {
+        return new VirtualCards(cardRepository, virtualCardRepository, cardNumberService,
+                new JdbcVirtualCardMerchantRepository(jdbcTemplate));
     }
 
     @Bean

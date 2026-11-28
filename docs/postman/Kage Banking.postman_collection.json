@@ -35449,6 +35449,341 @@
               }
             }
           ]
+        },
+        {
+          "name": "42.24 Cartão virtual exclusivo da Netflix",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asNetflixId}}/virtual-card",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asNetflixId}}",
+                "virtual-card"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const v = pm.response.json();",
+                  "pm.test('Permanente, só da Netflix, com os dados para cadastrar', () => { pm.expect(v.kind).to.eql('PERMANENT'); pm.expect(v.nickname).to.eql('Netflix'); pm.expect(v.merchant).to.eql('Netflix'); pm.expect(v.number).to.match(/^\\d{16}$/); pm.expect(v.cvv).to.match(/^\\d{3}$/); });",
+                  "pm.collectionVariables.set('asNetflixVcNumber', v.number);",
+                  "pm.collectionVariables.set('asNetflixVcId', v.virtualCardId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.25 Outro para a mesma assinatura -> 422",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asNetflixId}}/virtual-card",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asNetflixId}}",
+                "virtual-card"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Já existe um cartão virtual exclusivo de Netflix'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.26 A assinatura mostra o virtual",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asNetflixId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asNetflixId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const v = pm.response.json().virtualCard;",
+                  "pm.test('Virtual ativo da Netflix', () => { pm.expect(v.virtualCardId).to.eql(pm.collectionVariables.get('asNetflixVcId')); pm.expect(v.status).to.eql('ACTIVE'); pm.expect(v.merchant).to.eql('Netflix'); pm.expect(v.maskedNumber.slice(-4)).to.eql(pm.collectionVariables.get('asNetflixVcNumber').slice(-4)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.27 A Netflix cobra no virtual",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Netflix\",\n  \"amount\": 44.9,\n  \"purchasedAt\": \"2036-05-15T10:00:00\",\n  \"virtualCardNumber\": \"{{asNetflixVcNumber}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Com o virtual', () => pm.expect(pm.response.json().virtualCardId).to.eql(pm.collectionVariables.get('asNetflixVcId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.28 Número usado em outra loja -> 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Loja Suspeita\",\n  \"amount\": 500,\n  \"purchasedAt\": \"2036-05-16T10:00:00\",\n  \"virtualCardNumber\": \"{{asNetflixVcNumber}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Cartão virtual exclusivo de Netflix'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.29 Apagar o virtual: cancela a assinatura de vez",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asNetflixId}}/virtual-card",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asNetflixId}}",
+                "virtual-card"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Apagado', () => pm.expect(pm.response.json().status).to.eql('DELETED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.30 A cobrança seguinte é recusada -> 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Netflix\",\n  \"amount\": 44.9,\n  \"purchasedAt\": \"2036-06-15T10:00:00\",\n  \"virtualCardNumber\": \"{{asNetflixVcNumber}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Cartão virtual foi apagado'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.31 A assinatura ficou sem virtual",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asNetflixId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asNetflixId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Sem virtual; a cobrança de maio entrou', () => { const s = pm.response.json(); pm.expect(s.virtualCard).to.eql(null); pm.expect(s.lastChargeDate).to.eql('2036-05-15'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.32 Apagar de novo -> 404",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asNetflixId}}/virtual-card",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asNetflixId}}",
+                "virtual-card"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('A assinatura não tem cartão virtual exclusivo'));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

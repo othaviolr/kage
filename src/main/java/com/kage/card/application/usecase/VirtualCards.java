@@ -5,7 +5,9 @@ import com.kage.card.domain.entity.VirtualCard;
 import com.kage.card.domain.enums.CardStatus;
 import com.kage.card.domain.enums.VirtualCardKind;
 import com.kage.card.domain.repository.CardRepository;
+import com.kage.card.domain.repository.VirtualCardMerchantRepository;
 import com.kage.card.domain.repository.VirtualCardRepository;
+import com.kage.card.domain.service.SubscriptionPolicy;
 import com.kage.card.domain.service.CardNumberService;
 import com.kage.shared.domain.DomainTime;
 import com.kage.shared.domain.exception.BusinessRuleException;
@@ -16,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +26,10 @@ import java.util.UUID;
  * Cartões virtuais de um cartão físico: criar (permanente ou temporário de 24h), ver os dados para
  * comprar online, bloquear/desbloquear e apagar. Compra com o número de um virtual usa o limite e a
  * fatura do físico ({@link #authorize}).
+ *
+ * Um virtual pode ser <b>exclusivo de um estabelecimento</b> ({@link #createForMerchant}, a partir de uma
+ * assinatura): só aceita compras de lá — o número vazado não serve em outro lugar, e apagar o virtual
+ * cancela a assinatura de vez (a próxima cobrança é recusada).
  */
 public class VirtualCards {
 
@@ -33,21 +40,33 @@ public class VirtualCards {
 
     public record Input(UUID cardId, String nickname, String kind) {}
 
-    /** Sem o número completo: é o que aparece na lista. */
+    /**
+     * Sem o número completo: é o que aparece na lista.
+     *
+     * @param merchant estabelecimento de que o virtual é exclusivo; nulo = compra em qualquer lugar
+     */
     public record Output(UUID virtualCardId, UUID cardId, String nickname, String kind, String maskedNumber,
                          String expiry, String status, LocalDateTime createdAt, LocalDateTime expiresAt,
-                         LocalDateTime deletedAt) {}
+                         LocalDateTime deletedAt, String merchant) {}
 
     /** Os dados para preencher no site. Só para o dono do cartão e só de virtual que ainda vale. */
     public record Details(UUID virtualCardId, String nickname, String kind, String number, String cvv, String expiry,
-                          String status, LocalDateTime expiresAt) {}
+                          String status, LocalDateTime expiresAt, String merchant) {}
 
     private final CardRepository cardRepository;
     private final VirtualCardRepository virtualCardRepository;
     private final CardNumberService numbers;
+    private final VirtualCardMerchantRepository merchants;
 
     public VirtualCards(CardRepository cardRepository, VirtualCardRepository virtualCardRepository,
                         CardNumberService numbers) {
+        this(cardRepository, virtualCardRepository, numbers, null);
+    }
+
+    /** @param merchants os virtuais exclusivos de um estabelecimento */
+    public VirtualCards(CardRepository cardRepository, VirtualCardRepository virtualCardRepository,
+                        CardNumberService numbers, VirtualCardMerchantRepository merchants) {
+        this.merchants = merchants;
         this.cardRepository = cardRepository;
         this.virtualCardRepository = virtualCardRepository;
         this.numbers = numbers;
@@ -56,7 +75,45 @@ public class VirtualCards {
     @Transactional
     public Details create(Input input) {
         VirtualCardKind kind = parseKind(input.kind());
-        Card card = findCard(input.cardId());
+        VirtualCard virtual = newVirtual(input.cardId(), input.nickname(), kind);
+        return details(virtual, numbers.numberFor(virtual.id()), null);
+    }
+
+    /**
+     * Virtual permanente exclusivo de um estabelecimento (o de uma assinatura): só aceita compras cuja
+     * descrição dá a mesma chave ({@link SubscriptionPolicy#merchantKey}). Um vivo por estabelecimento.
+     */
+    @Transactional
+    public Details createForMerchant(UUID cardId, String merchantKey, String merchantName) {
+        if (merchants == null) throw new IllegalStateException("Virtuais por estabelecimento não configurados");
+        LocalDateTime now = DomainTime.now();
+        Map<UUID, VirtualCardMerchantRepository.Merchant> locked = merchants.findByCardId(cardId);
+        boolean exists = virtualCardRepository.findByCardId(cardId).stream()
+                .filter(v -> !v.isDeleted() && !v.isExpired(now))
+                .anyMatch(v -> locked.containsKey(v.id()) && locked.get(v.id()).merchantKey().equals(merchantKey));
+        if (exists) throw new BusinessRuleException("Já existe um cartão virtual exclusivo de " + merchantName);
+        String nickname = merchantName.length() > VirtualCard.MAX_NICKNAME
+                ? merchantName.substring(0, VirtualCard.MAX_NICKNAME).strip() : merchantName;
+        VirtualCard virtual = newVirtual(cardId, nickname, VirtualCardKind.PERMANENT);
+        VirtualCardMerchantRepository.Merchant merchant = new VirtualCardMerchantRepository.Merchant(merchantKey, merchantName);
+        merchants.insert(virtual.id(), cardId, merchant, now);
+        return details(virtual, numbers.numberFor(virtual.id()), merchantName);
+    }
+
+    /** O virtual vivo (nem apagado nem expirado) exclusivo desse estabelecimento, se houver. */
+    public Optional<Output> forMerchant(UUID cardId, String merchantKey) {
+        if (merchants == null) return Optional.empty();
+        LocalDateTime now = DomainTime.now();
+        Map<UUID, VirtualCardMerchantRepository.Merchant> locked = merchants.findByCardId(cardId);
+        return virtualCardRepository.findByCardId(cardId).stream()
+                .filter(v -> !v.isDeleted() && !v.isExpired(now))
+                .filter(v -> locked.containsKey(v.id()) && locked.get(v.id()).merchantKey().equals(merchantKey))
+                .findFirst()
+                .map(v -> toOutput(v, now, locked.get(v.id()).merchantName()));
+    }
+
+    private VirtualCard newVirtual(UUID cardId, String nickname, VirtualCardKind kind) {
+        Card card = findCard(cardId);
         if (card.getStatus() != CardStatus.ACTIVE) {
             throw new BusinessRuleException("Cartão " + (card.getStatus() == CardStatus.BLOCKED ? "bloqueado" : "cancelado")
                     + ": não dá para criar cartão virtual");
@@ -72,9 +129,9 @@ public class VirtualCards {
         for (int attempt = 1; attempt <= NUMBER_ATTEMPTS; attempt++) {
             UUID id = UUID.randomUUID();
             String number = numbers.numberFor(id);
-            VirtualCard virtual = VirtualCard.create(id, card.getId(), input.nickname(), kind,
+            VirtualCard virtual = VirtualCard.create(id, card.getId(), nickname, kind,
                     number.substring(number.length() - 4), numbers.hash(number));
-            if (virtualCardRepository.insert(virtual)) return details(virtual, number);
+            if (virtualCardRepository.insert(virtual)) return virtual;
             // 1 em 1 bilhão: outro virtual já tem este número; sorteia outro id
         }
         throw new IllegalStateException("Não foi possível gerar um número livre para o cartão virtual");
@@ -83,14 +140,16 @@ public class VirtualCards {
     public List<Output> list(UUID cardId) {
         findCard(cardId);
         LocalDateTime now = DomainTime.now();
-        return virtualCardRepository.findByCardId(cardId).stream().map(v -> toOutput(v, now)).toList();
+        Map<UUID, VirtualCardMerchantRepository.Merchant> locked = lockedOf(cardId);
+        return virtualCardRepository.findByCardId(cardId).stream()
+                .map(v -> toOutput(v, now, merchantName(locked, v.id()))).toList();
     }
 
     public Details details(UUID cardId, UUID virtualCardId) {
         VirtualCard virtual = find(cardId, virtualCardId);
         if (virtual.isDeleted()) throw new BusinessRuleException("Cartão virtual foi apagado");
         if (virtual.isExpired(DomainTime.now())) throw new BusinessRuleException("Cartão virtual expirado");
-        return details(virtual, numbers.numberFor(virtual.id()));
+        return details(virtual, numbers.numberFor(virtual.id()), merchantName(lockedOf(cardId), virtual.id()));
     }
 
     @Transactional
@@ -128,17 +187,26 @@ public class VirtualCards {
     }
 
     /**
-     * Compra chegou com o número de um virtual: ele precisa ser deste cartão e estar valendo.
+     * Compra chegou com o número de um virtual: ele precisa ser deste cartão e estar valendo e, se for
+     * exclusivo de um estabelecimento, a compra tem de ser de lá ({@code description}, a descrição que a
+     * bandeira mandou).
      *
      * @return o virtual (o id fica gravado na linha da fatura; o nome vai no aviso da compra)
      */
-    public VirtualCard authorize(UUID cardId, String number) {
+    public VirtualCard authorize(UUID cardId, String number, String description) {
         String digits = normalize(number);
         if (!digits.matches("\\d{16}")) throw new ValidationException("Número do cartão virtual deve ter 16 dígitos");
         VirtualCard virtual = virtualCardRepository.findByNumberHash(numbers.hash(digits))
                 .filter(v -> v.cardId().equals(cardId))
                 .orElseThrow(() -> new NotFoundException("Cartão virtual não encontrado"));
         virtual.requireUsable(DomainTime.now());
+        if (merchants != null) {
+            merchants.find(virtual.id()).ifPresent(m -> {
+                if (!m.merchantKey().equals(SubscriptionPolicy.merchantKey(description))) {
+                    throw new BusinessRuleException("Cartão virtual exclusivo de " + m.merchantName());
+                }
+            });
+        }
         return virtual;
     }
 
@@ -157,17 +225,26 @@ public class VirtualCards {
 
     private Output save(VirtualCard virtual) {
         virtualCardRepository.update(virtual);
-        return toOutput(virtual, DomainTime.now());
+        return toOutput(virtual, DomainTime.now(), merchantName(lockedOf(virtual.cardId()), virtual.id()));
     }
 
-    private Details details(VirtualCard v, String number) {
+    private Details details(VirtualCard v, String number, String merchant) {
         return new Details(v.id(), v.nickname(), v.kind().name(), number, numbers.cvvFor(number, v.expiry()),
-                v.expiry().format(EXPIRY), v.displayStatus(DomainTime.now()), v.expiresAt());
+                v.expiry().format(EXPIRY), v.displayStatus(DomainTime.now()), v.expiresAt(), merchant);
     }
 
-    private static Output toOutput(VirtualCard v, LocalDateTime now) {
+    private static Output toOutput(VirtualCard v, LocalDateTime now, String merchant) {
         return new Output(v.id(), v.cardId(), v.nickname(), v.kind().name(), "•••• " + v.lastDigits(),
-                v.expiry().format(EXPIRY), v.displayStatus(now), v.createdAt(), v.expiresAt(), v.deletedAt());
+                v.expiry().format(EXPIRY), v.displayStatus(now), v.createdAt(), v.expiresAt(), v.deletedAt(), merchant);
+    }
+
+    private Map<UUID, VirtualCardMerchantRepository.Merchant> lockedOf(UUID cardId) {
+        return merchants == null ? Map.of() : merchants.findByCardId(cardId);
+    }
+
+    private static String merchantName(Map<UUID, VirtualCardMerchantRepository.Merchant> locked, UUID virtualCardId) {
+        VirtualCardMerchantRepository.Merchant m = locked.get(virtualCardId);
+        return m == null ? null : m.merchantName();
     }
 
     private static VirtualCardKind parseKind(String kind) {

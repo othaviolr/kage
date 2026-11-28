@@ -63,11 +63,12 @@ public class CardSubscriptions {
      * @param nextChargeDate  quando a próxima deve vir; nula se a assinatura parece cancelada
      * @param lastPriceChange a mudança de valor mais recente; nula se nunca mudou
      * @param dismissed       o cliente disse que não é assinatura (não entra nos totais nem avisa)
+     * @param virtualCard     o cartão virtual exclusivo desta assinatura (vivo); nulo se não tem
      */
     public record Item(UUID id, String name, String currency, BigDecimal amount, BigDecimal monthlyCost,
                        BigDecimal annualCost, String status, LocalDate firstChargeDate, LocalDate lastChargeDate,
                        LocalDate nextChargeDate, SubscriptionPolicy.PriceChange lastPriceChange, boolean dismissed,
-                       List<Charge> charges) {}
+                       List<Charge> charges, VirtualCards.Output virtualCard) {}
 
     /** Totais só das ativas e não dispensadas. */
     public record Output(UUID cardId, List<Item> subscriptions, int activeCount, BigDecimal monthlyTotal,
@@ -80,18 +81,20 @@ public class CardSubscriptions {
     private final SubscriptionDismissalRepository dismissals;
     private final CardEventPublisher eventPublisher;
     private final TransactionTemplate transactions;
+    private final VirtualCards virtualCards;
 
     public CardSubscriptions(CardRepository cardRepository, InvoiceRepository invoiceRepository,
                              InternationalPurchaseRepository internationalPurchases, DisputeRepository disputes,
                              SubscriptionDismissalRepository dismissals, CardEventPublisher eventPublisher) {
-        this(cardRepository, invoiceRepository, internationalPurchases, disputes, dismissals, eventPublisher, null);
+        this(cardRepository, invoiceRepository, internationalPurchases, disputes, dismissals, eventPublisher, null, null);
     }
 
     /** @param transactions a rodada de lembretes grava cada cartão na própria transação */
     public CardSubscriptions(CardRepository cardRepository, InvoiceRepository invoiceRepository,
                              InternationalPurchaseRepository internationalPurchases, DisputeRepository disputes,
                              SubscriptionDismissalRepository dismissals, CardEventPublisher eventPublisher,
-                             TransactionTemplate transactions) {
+                             TransactionTemplate transactions, VirtualCards virtualCards) {
+        this.virtualCards = virtualCards;
         this.transactions = transactions;
         this.cardRepository = cardRepository;
         this.invoiceRepository = invoiceRepository;
@@ -131,6 +134,32 @@ public class CardSubscriptions {
         SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
         dismissals.dismiss(cardId, detected.key(), DomainTime.now());
         return item(cardId, detected, DomainTime.today(), true);
+    }
+
+    /**
+     * Cartão virtual exclusivo da assinatura: o cliente troca a forma de pagamento lá por ele, e então só
+     * esse estabelecimento consegue cobrar no número — e apagá-lo ({@link #deleteVirtualCard}) cancela a
+     * assinatura de vez. Devolve os dados do virtual (número, CVV, validade) para cadastrar no site.
+     */
+    public VirtualCards.Details createVirtualCard(UUID cardId, UUID subscriptionId) {
+        requireVirtualCards();
+        requireCard(cardId);
+        SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
+        return virtualCards.createForMerchant(cardId, detected.key(), detected.name());
+    }
+
+    /** Apaga o virtual exclusivo da assinatura: a próxima cobrança dela é recusada. */
+    public VirtualCards.Output deleteVirtualCard(UUID cardId, UUID subscriptionId) {
+        requireVirtualCards();
+        requireCard(cardId);
+        SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
+        VirtualCards.Output virtual = virtualCards.forMerchant(cardId, detected.key())
+                .orElseThrow(() -> new NotFoundException("A assinatura não tem cartão virtual exclusivo"));
+        return virtualCards.delete(cardId, virtual.virtualCardId());
+    }
+
+    private void requireVirtualCards() {
+        if (virtualCards == null) throw new IllegalStateException("Cartões virtuais não configurados");
     }
 
     /** Desfaz o {@link #dismiss}. */
@@ -233,7 +262,8 @@ public class CardSubscriptions {
         return new Item(idOf(cardId, d.key()), d.name(), last.currency(), last.amount(), last.cost(),
                 last.cost().multiply(BigDecimal.valueOf(12)), (active ? Status.ACTIVE : Status.INACTIVE).name(),
                 d.charges().get(0).chargedAt().toLocalDate(), last.chargedAt().toLocalDate(),
-                active ? d.nextChargeDate() : null, d.lastPriceChange().orElse(null), dismissed, List.copyOf(history));
+                active ? d.nextChargeDate() : null, d.lastPriceChange().orElse(null), dismissed, List.copyOf(history),
+                virtualCards == null ? null : virtualCards.forMerchant(cardId, d.key()).orElse(null));
     }
 
     /** As compras à vista do cartão que valeram: sem parceladas e sem as contestadas (em análise ou procedentes). */

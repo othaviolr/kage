@@ -2,7 +2,10 @@ package com.kage.card.infrastructure.controller;
 
 import com.kage.auth.infrastructure.security.AccessGuard;
 import com.kage.card.application.usecase.CardSubscriptions;
+import com.kage.card.application.usecase.VirtualCards;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -44,6 +47,20 @@ public class CardSubscriptionController {
     public ResponseEntity<CardSubscriptions.Item> dismiss(@PathVariable UUID id, @PathVariable UUID subscriptionId) {
         accessGuard.checkCard(id);
         return ResponseEntity.ok(cardSubscriptions.dismiss(id, subscriptionId));
+    }
+
+    /** Cartão virtual exclusivo da assinatura: devolve número, CVV e validade para cadastrar no site. */
+    @PostMapping("/{subscriptionId}/virtual-card")
+    public ResponseEntity<VirtualCards.Details> createVirtualCard(@PathVariable UUID id, @PathVariable UUID subscriptionId) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.status(HttpStatus.CREATED).body(cardSubscriptions.createVirtualCard(id, subscriptionId));
+    }
+
+    /** Apaga o virtual exclusivo: a próxima cobrança da assinatura é recusada. */
+    @DeleteMapping("/{subscriptionId}/virtual-card")
+    public ResponseEntity<VirtualCards.Output> deleteVirtualCard(@PathVariable UUID id, @PathVariable UUID subscriptionId) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.ok(cardSubscriptions.deleteVirtualCard(id, subscriptionId));
     }
 
     @DeleteMapping("/{subscriptionId}/dismissed")
