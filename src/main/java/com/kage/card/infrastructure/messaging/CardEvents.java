@@ -29,6 +29,18 @@ public final class CardEvents {
     public static final String BUDGET_ALERT = "card.budget.alert";
     public static final String DUE_DAY_CHANGED = "card.due-day.changed";
     public static final String SUBSCRIPTION_PRICE_CHANGED = "card.subscription.price-changed";
+    public static final String SUBSCRIPTION_DETECTED = "card.subscription.detected";
+    public static final String SUBSCRIPTION_UPCOMING = "card.subscription.upcoming";
+
+    /** @param amount na moeda {@code currency} ("BRL" em reais); {@code annualCost} em reais */
+    public record SubscriptionDetectedEvent(UUID cardId, UUID subscriptionId, String name, String currency,
+                                            BigDecimal amount, BigDecimal annualCost, LocalDate nextChargeDate,
+                                            Instant occurredAt) {}
+
+    /** @param daysLeft 0 = hoje; {@code cost} é a última cobrança em reais (com IOF) */
+    public record SubscriptionUpcomingEvent(UUID cardId, UUID subscriptionId, String name, String currency,
+                                            BigDecimal amount, BigDecimal cost, LocalDate chargeDate, int daysLeft,
+                                            Instant occurredAt) {}
 
     /** @param currency moeda de {@code from}/{@code to} ("BRL" em reais); {@code annualCost} em reais */
     public record SubscriptionPriceChangedEvent(UUID cardId, UUID subscriptionId, String name, String currency,

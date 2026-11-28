@@ -277,6 +277,29 @@ public final class NotificationTemplates {
         return new Text("Assinatura mais " + (up ? "cara" : "barata") + ": " + name, message);
     }
 
+    /** A 2ª cobrança igual, um mês depois: parece assinatura. Se não for, o cliente tira da lista. */
+    public static Text subscriptionDetected(String name, String currency, BigDecimal amount, BigDecimal annualCost,
+                                            LocalDate nextChargeDate) {
+        return new Text("Nova assinatura: " + name, name + " cobrou " + inCurrency(amount, currency)
+                + " de novo, um mês depois: parece uma assinatura. São " + money(annualCost)
+                + " por ano, e a próxima cobrança deve vir em " + nextChargeDate.format(DATE)
+                + ". Se não for assinatura, tire da lista no app.");
+    }
+
+    /**
+     * A próxima cobrança vem aí: dá tempo de cancelar com o estabelecimento. Em moeda estrangeira, o
+     * valor em reais é o da última cobrança (com IOF) — o câmbio do dia pode mudar.
+     */
+    public static Text subscriptionUpcoming(String name, String currency, BigDecimal amount, BigDecimal cost,
+                                            LocalDate chargeDate, int daysLeft) {
+        String when = daysLeft <= 0 ? "hoje" : daysLeft == 1 ? "amanhã" : "em " + daysLeft + " dias";
+        String value = currency == null || "BRL".equalsIgnoreCase(currency) ? money(amount)
+                : inCurrency(amount, currency) + " (cerca de " + money(cost) + " com IOF)";
+        return new Text(name + " cobra " + when, "A próxima cobrança de " + name + ", de " + value
+                + ", deve vir em " + chargeDate.format(DATE) + " no seu cartão. Se não usa mais, cancele com o "
+                + "estabelecimento antes.");
+    }
+
     /** "R$ 39,90"; em moeda estrangeira, "USD 10,00". */
     private static String inCurrency(BigDecimal amount, String currency) {
         return currency == null || "BRL".equalsIgnoreCase(currency) ? money(amount)

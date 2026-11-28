@@ -227,6 +227,18 @@ public class NotificationEventConsumer {
                 e.name(), e.currency(), e.from(), e.to(), e.percent(), e.annualCost()), e.subscriptionId(), messageId);
     }
 
+    @RabbitListener(queues = "notification.card.subscription.detected.queue")
+    public void onSubscriptionDetected(InboundEvents.SubscriptionDetected e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toCardOwner(e.cardId(), NotificationType.CARD_SUBSCRIPTION_DETECTED, NotificationTemplates.subscriptionDetected(
+                e.name(), e.currency(), e.amount(), e.annualCost(), e.nextChargeDate()), e.subscriptionId(), messageId);
+    }
+
+    @RabbitListener(queues = "notification.card.subscription.upcoming.queue")
+    public void onSubscriptionUpcoming(InboundEvents.SubscriptionUpcoming e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toCardOwner(e.cardId(), NotificationType.CARD_SUBSCRIPTION_UPCOMING, NotificationTemplates.subscriptionUpcoming(
+                e.name(), e.currency(), e.amount(), e.cost(), e.chargeDate(), e.daysLeft()), e.subscriptionId(), messageId);
+    }
+
     @RabbitListener(queues = "notification.card.limit.offered.queue")
     public void onLimitOffered(InboundEvents.LimitOffered e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toCardOwner(e.cardId(), NotificationType.CARD_LIMIT_OFFERED,

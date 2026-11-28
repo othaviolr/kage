@@ -35245,6 +35245,210 @@
               }
             }
           ]
+        },
+        {
+          "name": "42.19 Avisos de assinatura nova (Netflix e Streamly)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_DETECTED');",
+                  "pm.test('Um por assinatura, na 2ª cobrança igual', () => pm.expect(n.map(x => x.title).sort()).to.eql(['Nova assinatura: Netflix', 'Nova assinatura: Streamly']));",
+                  "pm.test('Texto da Netflix', () => pm.expect(n.find(x => x.title.endsWith('Netflix')).message).to.eql('Netflix cobrou R$ 39,90 de novo, um mês depois: parece uma assinatura. São R$ 478,80 por ano, e a próxima cobrança deve vir em 15/03. Se não for assinatura, tire da lista no app.'));",
+                  "pm.test('Streamly em dólar', () => pm.expect(n.find(x => x.title.endsWith('Streamly')).message).to.include('Streamly cobrou USD 10,00 de novo'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.20 Rodar os lembretes em 12/05/2036 (backoffice)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/card-subscriptions/reminders/run?date=2036-05-12",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "card-subscriptions",
+                "reminders",
+                "run"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "2036-05-12"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Rodou no dia pedido', () => { pm.expect(r.date).to.eql('2036-05-12'); pm.expect(r.reminders).to.be.at.least(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.21 Lembrete da Netflix (a Streamly parou em fevereiro)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_UPCOMING');",
+                  "pm.test('Só a Netflix', () => pm.expect(n.length, 'chega pelo RabbitMQ; se falhar, rode de novo').to.eql(1));",
+                  "pm.test('Texto', () => { pm.expect(n[0].title).to.eql('Netflix cobra em 3 dias'); pm.expect(n[0].message).to.eql('A próxima cobrança de Netflix, de R$ 44,90, deve vir em 15/05 no seu cartão. Se não usa mais, cancele com o estabelecimento antes.'); pm.expect(n[0].referenceId).to.eql(pm.collectionVariables.get('asNetflixId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.22 Rodar de novo no dia seguinte",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/card-subscriptions/reminders/run?date=2036-05-13",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "card-subscriptions",
+                "reminders",
+                "run"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "2036-05-13"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.23 A mesma cobrança não lembra duas vezes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Continua um lembrete', () => pm.expect(pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_UPCOMING').length).to.eql(1));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

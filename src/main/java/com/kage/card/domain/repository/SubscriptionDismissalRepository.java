@@ -4,7 +4,10 @@ import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.UUID;
 
-/** Estabelecimentos que o cliente disse que não são assinatura (pela chave do {@code SubscriptionPolicy.merchantKey}). */
+/**
+ * Estabelecimentos que o cliente disse que não são assinatura (pela chave do {@code SubscriptionPolicy.merchantKey}),
+ * e os lembretes de próxima cobrança já enviados.
+ */
 public interface SubscriptionDismissalRepository {
 
     Set<String> findByCardId(UUID cardId);
@@ -16,4 +19,7 @@ public interface SubscriptionDismissalRepository {
 
     /** @return false se não estava dispensada */
     boolean restore(UUID cardId, String merchantKey);
+
+    /** @return false se o lembrete dessa cobrança (estabelecimento e data esperada) já saiu */
+    boolean markReminded(UUID cardId, String merchantKey, java.time.LocalDate chargeDate, LocalDateTime at);
 }

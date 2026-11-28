@@ -52,6 +52,10 @@ public enum NotificationType {
     CARD_BUDGET_ALERT(CARD_PURCHASES, false),
     /** Assinatura cobrada com valor diferente da cobrança anterior (reajuste ou desconto). */
     CARD_SUBSCRIPTION_PRICE_CHANGED(CARD_PURCHASES, false),
+    /** O Kage reconheceu uma assinatura nova (a 2ª cobrança igual, um mês depois). */
+    CARD_SUBSCRIPTION_DETECTED(CARD_PURCHASES, false),
+    /** A próxima cobrança de uma assinatura deve vir em até 3 dias. */
+    CARD_SUBSCRIPTION_UPCOMING(CARD_PURCHASES, false),
     PASSWORD_CHANGED(SECURITY, true),
     NEW_DEVICE_LOGIN(SECURITY, true),
     LIMIT_INCREASE_REQUESTED(SECURITY, true),
