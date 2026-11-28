@@ -53,6 +53,7 @@ public class NotificationRabbitMQConfig {
             Map.entry("card.subscription.price-changed", CARD_EXCHANGE),
             Map.entry("card.subscription.detected", CARD_EXCHANGE),
             Map.entry("card.subscription.upcoming", CARD_EXCHANGE),
+            Map.entry("card.subscription.summary", CARD_EXCHANGE),
             Map.entry("card.due-day.changed", CARD_EXCHANGE),
             Map.entry("card.purchase.approved", CARD_EXCHANGE),
             Map.entry("card.purchase.declined", CARD_EXCHANGE),

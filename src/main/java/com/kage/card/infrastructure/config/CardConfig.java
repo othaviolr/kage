@@ -350,8 +350,9 @@ public class CardConfig {
 
     @Bean
     public CloseInvoice closeInvoice(CardRepository cardRepository, InvoiceRepository invoiceRepository,
-                                     CardEventPublisher cardEventPublisher, FinanceInvoice financeInvoice) {
-        return new CloseInvoice(cardRepository, invoiceRepository, cardEventPublisher, financeInvoice);
+                                     CardEventPublisher cardEventPublisher, FinanceInvoice financeInvoice,
+                                     CardSubscriptions cardSubscriptions) {
+        return new CloseInvoice(cardRepository, invoiceRepository, cardEventPublisher, financeInvoice, cardSubscriptions);
     }
 
     @Bean

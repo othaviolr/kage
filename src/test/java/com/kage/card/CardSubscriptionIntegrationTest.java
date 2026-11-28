@@ -3,6 +3,7 @@ package com.kage.card;
 import com.kage.AbstractIntegrationTest;
 import com.kage.card.application.usecase.AuthorizePurchase;
 import com.kage.card.application.usecase.CardSubscriptions;
+import com.kage.card.application.usecase.CloseInvoice;
 import com.kage.card.application.usecase.VirtualCards;
 import com.kage.card.application.usecase.IssueCard;
 import com.kage.card.application.usecase.RegisterPurchase;
@@ -39,6 +40,7 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
     @Autowired ListNotifications listNotifications;
     @Autowired AuthorizePurchase authorizePurchase;
     @Autowired VirtualCards virtualCards;
+    @Autowired CloseInvoice closeInvoice;
 
     @AfterEach
     void resetClock() {
@@ -143,6 +145,58 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
                 .isInstanceOf(NotFoundException.class).hasMessage("A assinatura não tem cartão virtual exclusivo");
         // e dá para criar outro (número novo)
         assertThat(cardSubscriptions.createVirtualCard(s.cardId(), netflix).number()).isNotEqualTo(virtual.number());
+    }
+
+    @Test
+    void faturaFechou_resumoDasAssinaturas_quantoMudouEQuaisNaoVieram() {
+        Setup s = card(); // fecha dia 10: a fatura de fevereiro vai de 11/01 a 10/02
+        String summary = "CARD_SUBSCRIPTION_SUMMARY";
+        buy(s.cardId(), "Netflix", "39.90", d(1, 5));
+        buy(s.cardId(), "Spotify", "21.90", d(1, 7));
+        buy(s.cardId(), "Clube do Vinho", "149.00", d(1, 8));
+        buy(s.cardId(), "Netflix", "39.90", d(2, 5));
+        buy(s.cardId(), "Spotify", "21.90", d(2, 7));
+        buy(s.cardId(), "Clube do Vinho", "149.00", d(2, 8));
+        buy(s.cardId(), "Mercado", "412.30", d(2, 9)); // não é assinatura
+        cardSubscriptions.dismiss(s.cardId(), named(s.cardId(), "Clube do Vinho").id()); // dispensada: fora do resumo
+        buy(s.cardId(), "Netflix", "44.90", d(3, 5)); // reajuste; o Spotify não veio em março
+
+        today(d(2, 11));
+        closeInvoice.execute(new CloseInvoice.Input(s.cardId(), "2035-02"));
+        await(s.customerId(), summary, 1);
+        assertThat(notifications(s.customerId(), summary)).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Suas assinaturas na fatura de 02/2035");
+            assertThat(n.message()).isEqualTo("2 assinaturas somaram R$ 61,80 nesta fatura (R$ 741,60 por ano).");
+        });
+
+        today(d(3, 11));
+        closeInvoice.execute(new CloseInvoice.Input(s.cardId(), "2035-03"));
+        await(s.customerId(), summary, 2);
+        assertThat(notifications(s.customerId(), summary)).anySatisfy(n -> {
+            assertThat(n.title()).isEqualTo("Suas assinaturas na fatura de 03/2035");
+            assertThat(n.message()).isEqualTo("1 assinatura somou R$ 44,90 nesta fatura (R$ 538,80 por ano). Mudou de "
+                    + "valor: Netflix (+12,5%). Sem cobrança nesta fatura: Spotify (pode ter sido cancelada).");
+        });
+
+        // a de abril não tem assinatura nenhuma, e a de março já avisou do Spotify: nada a dizer sobre ele de novo;
+        // a Netflix, que cobrou em março, também não veio
+        buy(s.cardId(), "Mercado", "300.00", d(3, 20)); // a fatura de abril só com o mercado
+        today(d(4, 11));
+        closeInvoice.execute(new CloseInvoice.Input(s.cardId(), "2035-04"));
+        await(s.customerId(), summary, 3);
+        assertThat(notifications(s.customerId(), summary)).anySatisfy(n -> assertThat(n.message())
+                .isEqualTo("Nenhuma assinatura cobrou nesta fatura. Sem cobrança nesta fatura: Netflix (pode ter sido cancelada)."));
+    }
+
+    @Test
+    void cartaoSemAssinatura_naoRecebeResumo() {
+        Setup s = card();
+        buy(s.cardId(), "Mercado", "412.30", d(1, 20));
+        buy(s.cardId(), "Mercado", "388.15", d(2, 5));
+        today(d(2, 11));
+        closeInvoice.execute(new CloseInvoice.Input(s.cardId(), "2035-02"));
+        sleep(Duration.ofMillis(800));
+        assertThat(notifications(s.customerId(), "CARD_SUBSCRIPTION_SUMMARY")).isEmpty();
     }
 
     @Test

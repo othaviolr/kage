@@ -113,6 +113,15 @@ public final class InboundEvents {
                                        BigDecimal cost, LocalDate chargeDate, int daysLeft) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record SubscriptionSummaryChange(String name, String currency, BigDecimal from, BigDecimal to,
+                                            BigDecimal percent) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record SubscriptionSummary(UUID cardId, String referenceMonth, int count, BigDecimal total,
+                                      BigDecimal annualCost, java.util.List<SubscriptionSummaryChange> changes,
+                                      java.util.List<String> missing) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record LimitOffered(UUID cardId, UUID offerId, BigDecimal offeredLimit, java.time.LocalDateTime expiresAt) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
