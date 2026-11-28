@@ -16,6 +16,9 @@ public interface PixEventPublisher {
     /** Todas as partes de uma conta dividida foram pagas (aviso a quem organizou). */
     void publishSplitCompleted(PixSplits.SplitCompleted completed);
 
+    /** Uma conta dividida vence hoje ou amanhã e ainda falta gente pagar (aviso a quem organizou). */
+    void publishSplitExpiring(PixSplits.SplitExpiring expiring);
+
     /** Pede ao Account que devolva o valor do estorno de quem recebeu o PIX original para quem pagou. */
     void publishRefundApproved(PixRefund refund, PixTransaction originalTransaction);
 

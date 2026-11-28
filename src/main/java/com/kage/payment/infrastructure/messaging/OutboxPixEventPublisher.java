@@ -47,6 +47,12 @@ public class OutboxPixEventPublisher implements PixEventPublisher {
     }
 
     @Override
+    public void publishSplitExpiring(com.kage.payment.application.usecase.PixSplits.SplitExpiring e) {
+        outbox.publish("pix.exchange", "pix.split.expiring", new SplitExpiringEvent(e.splitId(), e.accountId(),
+                e.description(), e.expiresAt(), e.daysLeft(), e.missing(), e.pending(), DomainTime.instant()));
+    }
+
+    @Override
     public void publishScheduledPixFailed(PixTransaction transaction, String reason) {
         outbox.publish("pix.exchange", "pix.scheduled.failed", new ScheduledPixFailedEvent(transaction.getTransactionId(),
                 transaction.getSourceAccountId(), transaction.getAmount().amount(),
@@ -84,6 +90,10 @@ public class OutboxPixEventPublisher implements PixEventPublisher {
 
     public record SplitCompletedEvent(java.util.UUID splitId, java.util.UUID accountId, String description,
                                       java.math.BigDecimal received, int participantCount, java.time.Instant occurredAt) {}
+
+    public record SplitExpiringEvent(java.util.UUID splitId, java.util.UUID accountId, String description,
+                                     java.time.LocalDateTime expiresAt, int daysLeft, java.util.List<String> missing,
+                                     java.math.BigDecimal pending, java.time.Instant occurredAt) {}
 
     public record ScheduledPixFailedEvent(java.util.UUID transactionId, java.util.UUID sourceAccountId,
                                           java.math.BigDecimal amount, java.time.LocalDate scheduledDate,

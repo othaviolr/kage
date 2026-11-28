@@ -92,7 +92,8 @@ public final class BillSplitPolicy {
         return name;
     }
 
-    private static String money(BigDecimal amount) {
+    /** "R$ 1.234,56" (espaço comum depois do R$). */
+    public static String money(BigDecimal amount) {
         return NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR")).format(amount).replace(' ', ' ');
     }
 }

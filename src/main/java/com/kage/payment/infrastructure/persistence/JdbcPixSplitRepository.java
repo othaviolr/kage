@@ -13,15 +13,18 @@ import java.util.UUID;
 public class JdbcPixSplitRepository implements PixSplitRepository {
 
     private static final String COLUMNS =
-            "id, account_id, pix_key, description, total, owner_amount, created_at, cancelled_at, completed_at";
+            "id, account_id, pix_key, description, total, owner_amount, created_at, cancelled_at, completed_at, expires_at, "
+                    + "expiry_reminded_at";
 
     private static final RowMapper<Split> SPLIT = (rs, n) -> new Split(rs.getObject("id", UUID.class),
             rs.getObject("account_id", UUID.class), rs.getString("pix_key"), rs.getString("description"),
             rs.getBigDecimal("total"), rs.getBigDecimal("owner_amount"), rs.getTimestamp("created_at").toLocalDateTime(),
-            time(rs.getTimestamp("cancelled_at")), time(rs.getTimestamp("completed_at")));
+            time(rs.getTimestamp("cancelled_at")), time(rs.getTimestamp("completed_at")), time(rs.getTimestamp("expires_at")),
+            time(rs.getTimestamp("expiry_reminded_at")));
 
     private static final RowMapper<Part> PART = (rs, n) -> new Part(rs.getObject("split_id", UUID.class),
-            rs.getInt("position"), rs.getString("name"), rs.getBigDecimal("amount"), rs.getObject("charge_id", UUID.class));
+            rs.getInt("position"), rs.getString("name"), rs.getBigDecimal("amount"), rs.getObject("charge_id", UUID.class),
+            time(rs.getTimestamp("reminded_at")));
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -31,9 +34,10 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
 
     @Override
     public void insert(Split s, List<Part> parts) {
-        jdbcTemplate.update("INSERT INTO pix_splits (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        jdbcTemplate.update("INSERT INTO pix_splits (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 s.id(), s.accountId(), s.pixKey(), s.description(), s.total(), s.ownerAmount(),
-                Timestamp.valueOf(s.createdAt()), ts(s.cancelledAt()), ts(s.completedAt()));
+                Timestamp.valueOf(s.createdAt()), ts(s.cancelledAt()), ts(s.completedAt()), ts(s.expiresAt()),
+                ts(s.expiryRemindedAt()));
         for (Part p : parts) {
             jdbcTemplate.update("INSERT INTO pix_split_parts (split_id, position, name, amount, charge_id) VALUES (?, ?, ?, ?, ?)",
                     p.splitId(), p.position(), p.name(), p.amount(), p.chargeId());
@@ -59,7 +63,7 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
 
     @Override
     public List<Part> partsOf(UUID splitId) {
-        return jdbcTemplate.query("SELECT split_id, position, name, amount, charge_id FROM pix_split_parts "
+        return jdbcTemplate.query("SELECT split_id, position, name, amount, charge_id, reminded_at FROM pix_split_parts "
                 + "WHERE split_id = ? ORDER BY position", PART, splitId);
     }
 
@@ -77,6 +81,27 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
     @Override
     public boolean markCompleted(UUID id, LocalDateTime at) {
         return jdbcTemplate.update("UPDATE pix_splits SET completed_at = ? WHERE id = ? AND completed_at IS NULL",
+                Timestamp.valueOf(at), id) > 0;
+    }
+
+    @Override
+    public void markPartsReminded(UUID splitId, List<Integer> positions, LocalDateTime at) {
+        for (Integer position : positions) {
+            jdbcTemplate.update("UPDATE pix_split_parts SET reminded_at = ? WHERE split_id = ? AND position = ?",
+                    Timestamp.valueOf(at), splitId, position);
+        }
+    }
+
+    @Override
+    public List<Split> findExpiringBetween(LocalDateTime from, LocalDateTime to) {
+        return jdbcTemplate.query("SELECT " + COLUMNS + " FROM pix_splits WHERE cancelled_at IS NULL AND completed_at IS NULL "
+                + "AND expiry_reminded_at IS NULL AND expires_at >= ? AND expires_at < ? ORDER BY expires_at, id",
+                SPLIT, Timestamp.valueOf(from), Timestamp.valueOf(to));
+    }
+
+    @Override
+    public boolean markExpiryReminded(UUID id, LocalDateTime at) {
+        return jdbcTemplate.update("UPDATE pix_splits SET expiry_reminded_at = ? WHERE id = ? AND expiry_reminded_at IS NULL",
                 Timestamp.valueOf(at), id) > 0;
     }
 
