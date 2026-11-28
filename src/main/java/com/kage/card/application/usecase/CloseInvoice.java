@@ -43,9 +43,18 @@ public class CloseInvoice {
     private final InvoiceRepository invoiceRepository;
     private final CardEventPublisher eventPublisher;
     private final FinanceInvoice financeInvoice;
+    private final CardSubscriptions subscriptions;
 
     public CloseInvoice(CardRepository cardRepository, InvoiceRepository invoiceRepository,
                         CardEventPublisher eventPublisher, FinanceInvoice financeInvoice) {
+        this(cardRepository, invoiceRepository, eventPublisher, financeInvoice, null);
+    }
+
+    /** @param subscriptions o resumo das assinaturas da fatura que fechou */
+    public CloseInvoice(CardRepository cardRepository, InvoiceRepository invoiceRepository,
+                        CardEventPublisher eventPublisher, FinanceInvoice financeInvoice,
+                        CardSubscriptions subscriptions) {
+        this.subscriptions = subscriptions;
         this.cardRepository = cardRepository;
         this.invoiceRepository = invoiceRepository;
         this.eventPublisher = eventPublisher;
@@ -90,6 +99,7 @@ public class CloseInvoice {
         Invoice saved = invoiceRepository.save(invoice);
         if (rolled || credited) cardRepository.save(card);
         eventPublisher.publishInvoiceClosed(saved);
+        if (subscriptions != null) subscriptions.afterInvoiceClosed(card.getId(), saved);
 
         return new Output(saved.getId(), saved.getCardId(), saved.getReferenceMonth().toString(),
                 saved.getStatus().name(), saved.total().amount(), saved.getClosingDate(), saved.getDueDate());

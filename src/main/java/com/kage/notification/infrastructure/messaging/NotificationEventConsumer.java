@@ -239,6 +239,15 @@ public class NotificationEventConsumer {
                 e.name(), e.currency(), e.amount(), e.cost(), e.chargeDate(), e.daysLeft()), e.subscriptionId(), messageId);
     }
 
+    @RabbitListener(queues = "notification.card.subscription.summary.queue")
+    public void onSubscriptionSummary(InboundEvents.SubscriptionSummary e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toCardOwner(e.cardId(), NotificationType.CARD_SUBSCRIPTION_SUMMARY, NotificationTemplates.subscriptionSummary(
+                e.referenceMonth(), e.count(), e.total(), e.annualCost(),
+                e.changes() == null ? java.util.List.of() : e.changes().stream()
+                        .map(c -> new NotificationTemplates.PriceChange(c.name(), c.percent())).toList(),
+                e.missing() == null ? java.util.List.of() : e.missing()), null, messageId);
+    }
+
     @RabbitListener(queues = "notification.card.limit.offered.queue")
     public void onLimitOffered(InboundEvents.LimitOffered e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toCardOwner(e.cardId(), NotificationType.CARD_LIMIT_OFFERED,

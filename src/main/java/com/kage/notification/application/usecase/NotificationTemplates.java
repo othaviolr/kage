@@ -300,6 +300,35 @@ public final class NotificationTemplates {
                 + "estabelecimento antes.");
     }
 
+    /** Assinatura que mudou de valor na fatura (percentual sobre o valor anterior, na moeda dela). */
+    public record PriceChange(String name, BigDecimal percent) {}
+
+    /**
+     * Resumo das assinaturas da fatura que fechou: quantas e quanto (com o custo anual), as que mudaram de
+     * valor e as que cobraram na anterior e não nesta.
+     */
+    public static Text subscriptionSummary(String referenceMonth, int count, BigDecimal total, BigDecimal annualCost,
+                                           java.util.List<PriceChange> changes, java.util.List<String> missing) {
+        StringBuilder text = new StringBuilder();
+        if (count == 0) {
+            text.append("Nenhuma assinatura cobrou nesta fatura.");
+        } else {
+            text.append(count == 1 ? "1 assinatura somou " : count + " assinaturas somaram ").append(money(total))
+                    .append(" nesta fatura (").append(money(annualCost)).append(" por ano).");
+        }
+        if (!changes.isEmpty()) {
+            text.append(changes.size() == 1 ? " Mudou de valor: " : " Mudaram de valor: ")
+                    .append(String.join(", ", changes.stream().map(c -> c.name() + " (" + (c.percent().signum() > 0 ? "+" : "")
+                            + c.percent().stripTrailingZeros().toPlainString().replace('.', ',') + "%)").toList()))
+                    .append(".");
+        }
+        if (!missing.isEmpty()) {
+            text.append(" Sem cobrança nesta fatura: ").append(String.join(", ", missing))
+                    .append(missing.size() == 1 ? " (pode ter sido cancelada)." : " (podem ter sido canceladas).");
+        }
+        return new Text("Suas assinaturas na fatura de " + month(referenceMonth), text.toString());
+    }
+
     /** "R$ 39,90"; em moeda estrangeira, "USD 10,00". */
     private static String inCurrency(BigDecimal amount, String currency) {
         return currency == null || "BRL".equalsIgnoreCase(currency) ? money(amount)

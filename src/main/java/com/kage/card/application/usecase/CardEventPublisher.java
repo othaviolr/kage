@@ -126,6 +126,9 @@ public interface CardEventPublisher {
                                      java.math.BigDecimal amount, java.math.BigDecimal cost,
                                      java.time.LocalDate chargeDate, int daysLeft);
 
+    /** Resumo das assinaturas da fatura que fechou. Chamar dentro da transação do fechamento. */
+    void publishSubscriptionSummary(CardSubscriptions.Summary summary);
+
     /**
      * Dia de vencimento trocado. {@code transitionMonth}, {@code transitionDueDate} e
      * {@code transitionDays} são nulos quando não havia fatura aberta. Chamar dentro da transação da troca.

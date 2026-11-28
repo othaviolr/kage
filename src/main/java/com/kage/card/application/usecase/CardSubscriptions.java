@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -43,6 +44,19 @@ public class CardSubscriptions {
 
     /** O lembrete sai a partir de tantos dias antes da cobrança esperada (e no máximo uma vez por cobrança). */
     public static final int REMIND_DAYS_BEFORE = 3;
+
+    /** Assinatura que mudou de valor na fatura: {@code from}/{@code to} na moeda dela. */
+    public record SummaryChange(String name, String currency, BigDecimal from, BigDecimal to, BigDecimal percent) {}
+
+    /**
+     * Resumo das assinaturas de uma fatura que fechou.
+     *
+     * @param total      o que as assinaturas cobraram nela, em reais (com IOF)
+     * @param annualCost 12 × a última cobrança de cada uma nela
+     * @param missing    cobraram na fatura anterior e não nesta (podem ter sido canceladas)
+     */
+    public record Summary(UUID cardId, String referenceMonth, int count, BigDecimal total, BigDecimal annualCost,
+                          List<SummaryChange> changes, List<String> missing) {}
 
     /** @param reminders lembretes enviados nesta rodada */
     public record RunOutput(LocalDate date, int cardsChecked, int reminders) {}
@@ -292,6 +306,55 @@ public class CardSubscriptions {
             sent++;
         }
         return sent;
+    }
+
+    /**
+     * Fatura fechou: resumo das assinaturas dela — quantas cobraram e quanto, quais mudaram de valor e quais
+     * cobraram na fatura anterior mas não nesta. Dispensadas ficam de fora; sem nada a dizer, não avisa.
+     * Chamar na transação do fechamento (o evento sai uma vez, com a fatura fechada).
+     */
+    public Optional<Summary> afterInvoiceClosed(UUID cardId, Invoice invoice) {
+        Set<UUID> here = purchasesOf(invoice);
+        Set<UUID> before = invoiceRepository.findByCardIdAndReferenceMonth(cardId, invoice.getReferenceMonth().minusMonths(1))
+                .map(CardSubscriptions::purchasesOf).orElse(Set.of());
+        Set<String> dismissed = dismissals.findByCardId(cardId);
+        Map<String, String> names = dismissals.namesOf(cardId);
+        int count = 0;
+        BigDecimal total = BigDecimal.ZERO;
+        BigDecimal annual = BigDecimal.ZERO;
+        List<SummaryChange> changes = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        for (SubscriptionPolicy.Detected d : SubscriptionPolicy.detect(charges(cardId))) {
+            if (dismissed.contains(d.key())) continue;
+            String name = names.getOrDefault(d.key(), d.name());
+            int lastHere = -1;
+            BigDecimal sum = BigDecimal.ZERO;
+            for (int i = 0; i < d.charges().size(); i++) {
+                if (here.contains(d.charges().get(i).purchaseId())) {
+                    lastHere = i;
+                    sum = sum.add(d.charges().get(i).cost());
+                }
+            }
+            if (lastHere >= 0) {
+                count++;
+                total = total.add(sum);
+                annual = annual.add(d.charges().get(lastHere).cost().multiply(BigDecimal.valueOf(12)));
+                d.changeAt(lastHere).ifPresent(c ->
+                        changes.add(new SummaryChange(name, c.currency(), c.from(), c.to(), c.percent())));
+            } else if (before.contains(d.last().purchaseId())) {
+                missing.add(name);
+            }
+        }
+        if (count == 0 && missing.isEmpty()) return Optional.empty();
+        Summary summary = new Summary(cardId, invoice.getReferenceMonth().toString(), count, total, annual,
+                List.copyOf(changes), List.copyOf(missing));
+        eventPublisher.publishSubscriptionSummary(summary);
+        return Optional.of(summary);
+    }
+
+    private static Set<UUID> purchasesOf(Invoice invoice) {
+        return invoice.getItems().stream().filter(InvoiceItem::isPurchase).map(InvoiceItem::purchaseId)
+                .collect(Collectors.toSet());
     }
 
     /** Id estável: o mesmo estabelecimento no mesmo cartão é sempre a mesma assinatura. */

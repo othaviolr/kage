@@ -36397,6 +36397,163 @@
               }
             }
           ]
+        },
+        {
+          "name": "42.48 Fechar a fatura de 02/2036 (Streamly cobrou nela)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/invoices/2036-02/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "invoices",
+                "2036-02",
+                "close"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Fechada', () => pm.expect(pm.response.json().status).to.eql('CLOSED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.49 Resumo das assinaturas de 02/2036",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_SUMMARY');",
+                  "pm.test('Um resumo', () => pm.expect(n.length, 'chega pelo RabbitMQ; se falhar, rode de novo').to.eql(1));",
+                  "pm.test('Texto', () => { pm.expect(n[0].title).to.eql('Suas assinaturas na fatura de 02/2036'); pm.expect(n[0].message).to.eql('1 assinatura somou R$ 59,20 nesta fatura (R$ 710,40 por ano).'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.50 Fechar a fatura de 03/2036 (a Streamly não veio)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/invoices/2036-03/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "invoices",
+                "2036-03",
+                "close"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.51 Resumo de 03/2036: a Streamly pode ter sido cancelada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_SUMMARY');",
+                  "const march = n.find(x => x.title === 'Suas assinaturas na fatura de 03/2036');",
+                  "pm.test('Sem cobrança da Streamly', () => { pm.expect(march, 'chega pelo RabbitMQ; se falhar, rode de novo').to.exist; pm.expect(march.message).to.eql('Nenhuma assinatura cobrou nesta fatura. Sem cobrança nesta fatura: Streamly (pode ter sido cancelada).'); });"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

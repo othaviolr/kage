@@ -84,6 +84,12 @@ public final class SubscriptionPolicy {
             return change(charges.get(charges.size() - 2), last());
         }
 
+        /** A mudança da cobrança {@code index} (da sequência) em relação à anterior; vazio na 1ª ou sem mudança. */
+        public Optional<PriceChange> changeAt(int index) {
+            if (index <= 0 || index >= charges.size()) return Optional.empty();
+            return change(charges.get(index - 1), charges.get(index));
+        }
+
         /** A mudança de valor mais recente da sequência. */
         public Optional<PriceChange> lastPriceChange() {
             for (int i = charges.size() - 1; i > 0; i--) {

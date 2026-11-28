@@ -56,6 +56,8 @@ public enum NotificationType {
     CARD_SUBSCRIPTION_DETECTED(CARD_PURCHASES, false),
     /** A próxima cobrança de uma assinatura deve vir em até 3 dias. */
     CARD_SUBSCRIPTION_UPCOMING(CARD_PURCHASES, false),
+    /** Fatura fechou: quantas assinaturas cobraram, quanto, quais mudaram de valor e quais não vieram. */
+    CARD_SUBSCRIPTION_SUMMARY(CARD_PURCHASES, false),
     PASSWORD_CHANGED(SECURITY, true),
     NEW_DEVICE_LOGIN(SECURITY, true),
     LIMIT_INCREASE_REQUESTED(SECURITY, true),

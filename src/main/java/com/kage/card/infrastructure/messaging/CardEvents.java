@@ -31,6 +31,15 @@ public final class CardEvents {
     public static final String SUBSCRIPTION_PRICE_CHANGED = "card.subscription.price-changed";
     public static final String SUBSCRIPTION_DETECTED = "card.subscription.detected";
     public static final String SUBSCRIPTION_UPCOMING = "card.subscription.upcoming";
+    public static final String SUBSCRIPTION_SUMMARY = "card.subscription.summary";
+
+    public record SubscriptionSummaryChange(String name, String currency, BigDecimal from, BigDecimal to,
+                                            BigDecimal percent) {}
+
+    /** @param missing nomes das que cobraram na fatura anterior e não nesta */
+    public record SubscriptionSummaryEvent(UUID cardId, String referenceMonth, int count, BigDecimal total,
+                                           BigDecimal annualCost, java.util.List<SubscriptionSummaryChange> changes,
+                                           java.util.List<String> missing, Instant occurredAt) {}
 
     /** @param amount na moeda {@code currency} ("BRL" em reais); {@code annualCost} em reais */
     public record SubscriptionDetectedEvent(UUID cardId, UUID subscriptionId, String name, String currency,
