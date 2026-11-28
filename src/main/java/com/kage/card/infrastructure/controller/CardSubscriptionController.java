@@ -50,6 +50,23 @@ public class CardSubscriptionController {
         return ResponseEntity.ok(cardSubscriptions.dismiss(id, subscriptionId));
     }
 
+    /** Dá um nome à assinatura (vale na lista, nos avisos e no cartão virtual criado depois). */
+    @PutMapping("/{subscriptionId}/name")
+    public ResponseEntity<CardSubscriptions.Item> rename(@PathVariable UUID id, @PathVariable UUID subscriptionId,
+                                                         @RequestBody NameRequest request) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.ok(cardSubscriptions.rename(id, subscriptionId, request.name()));
+    }
+
+    /** Volta ao nome da 1ª cobrança. */
+    @DeleteMapping("/{subscriptionId}/name")
+    public ResponseEntity<CardSubscriptions.Item> resetName(@PathVariable UUID id, @PathVariable UUID subscriptionId) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.ok(cardSubscriptions.resetName(id, subscriptionId));
+    }
+
+    public record NameRequest(String name) {}
+
     /** Cartão virtual exclusivo da assinatura: devolve número, CVV e validade para cadastrar no site. */
     @PostMapping("/{subscriptionId}/virtual-card")
     public ResponseEntity<VirtualCards.Details> createVirtualCard(@PathVariable UUID id, @PathVariable UUID subscriptionId,

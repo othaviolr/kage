@@ -134,12 +134,55 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
         assertThat(deleted.status()).isEqualTo("DELETED");
         assertThatThrownBy(() -> buyWithVirtual(s.cardId(), "Netflix", "39.90", d(4, 15), virtual.number()))
                 .isInstanceOf(BusinessRuleException.class).hasMessage("Cartão virtual foi apagado");
-        // o nome vem da última cobrança ("NETFLIX.COM"); o id é o mesmo
-        assertThat(cardSubscriptions.get(s.cardId(), netflix).virtualCard()).isNull();
+        // a cobrança de março veio como "NETFLIX.COM", mas o nome continua o da 1ª
+        assertThat(cardSubscriptions.get(s.cardId(), netflix)).satisfies(sub -> {
+            assertThat(sub.virtualCard()).isNull();
+            assertThat(sub.name()).isEqualTo("Netflix");
+        });
         assertThatThrownBy(() -> cardSubscriptions.deleteVirtualCard(s.cardId(), netflix))
                 .isInstanceOf(NotFoundException.class).hasMessage("A assinatura não tem cartão virtual exclusivo");
         // e dá para criar outro (número novo)
         assertThat(cardSubscriptions.createVirtualCard(s.cardId(), netflix).number()).isNotEqualTo(virtual.number());
+    }
+
+    @Test
+    void renomear_valeNaListaNosAvisosENoCartaoVirtual_eDaParaVoltar() {
+        Setup s = card();
+        buy(s.cardId(), "PAYPAL *NFLX 0123", "55.90", d(1, 10));
+        buy(s.cardId(), "PAYPAL *NFLX 0456", "55.90", d(2, 10));
+        UUID id = cardSubscriptions.list(s.cardId()).subscriptions().get(0).id();
+
+        CardSubscriptions.Item renamed = cardSubscriptions.rename(s.cardId(), id, "  Netflix   Família ");
+        assertThat(renamed.name()).isEqualTo("Netflix Família");
+        assertThat(renamed.defaultName()).isEqualTo("PAYPAL *NFLX 0123");
+        assertThat(renamed.renamed()).isTrue();
+        assertThat(cardSubscriptions.list(s.cardId()).subscriptions()).singleElement()
+                .satisfies(sub -> assertThat(sub.name()).isEqualTo("Netflix Família"));
+
+        // os avisos usam o nome dado
+        buy(s.cardId(), "PAYPAL *NFLX 0789", "59.90", d(3, 10));
+        await(s.customerId(), 1);
+        assertThat(alerts(s.customerId())).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Assinatura mais cara: Netflix Família");
+            assertThat(n.message()).startsWith("A cobrança de Netflix Família subiu de R$ 55,90 para R$ 59,90");
+        });
+        // e o cartão virtual exclusivo também
+        VirtualCards.Details virtual = cardSubscriptions.createVirtualCard(s.cardId(), id);
+        assertThat(virtual.nickname()).isEqualTo("Netflix Família");
+        assertThat(virtual.merchant()).isEqualTo("Netflix Família");
+
+        CardSubscriptions.Item reset = cardSubscriptions.resetName(s.cardId(), id);
+        assertThat(reset.name()).isEqualTo("PAYPAL *NFLX 0123");
+        assertThat(reset.renamed()).isFalse();
+        assertThatThrownBy(() -> cardSubscriptions.resetName(s.cardId(), id))
+                .isInstanceOf(NotFoundException.class).hasMessage("A assinatura não foi renomeada");
+        assertThatThrownBy(() -> cardSubscriptions.rename(s.cardId(), id, " "))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class)
+                .hasMessage("Informe o nome da assinatura");
+        assertThatThrownBy(() -> cardSubscriptions.rename(s.cardId(), id, "x".repeat(41)))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class);
+        assertThatThrownBy(() -> cardSubscriptions.rename(s.cardId(), UUID.randomUUID(), "Outro"))
+                .isInstanceOf(NotFoundException.class);
     }
 
     @Test

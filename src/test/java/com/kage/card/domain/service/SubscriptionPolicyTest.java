@@ -56,6 +56,16 @@ class SubscriptionPolicyTest {
     }
 
     @Test
+    void nome_eODaPrimeiraCobranca_mesmoComODescritorMudando() {
+        var s = SubscriptionPolicy.detect(List.of(
+                brl("Netflix", "39.90", d(1, 15)),
+                brl("NETFLIX.COM", "39.90", d(2, 15)),
+                brl("netflix.com 0099", "39.90", d(3, 15)))).get(0);
+        assertThat(s.name()).isEqualTo("Netflix");
+        assertThat(s.last().description()).isEqualTo("netflix.com 0099");
+    }
+
+    @Test
     void reajuste_continuaAssinatura_eDizAMudanca() {
         var s = SubscriptionPolicy.detect(List.of(
                 brl("Spotify", "21.90", d(1, 5)),

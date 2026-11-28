@@ -47,6 +47,31 @@ public class JdbcSubscriptionDismissalRepository implements SubscriptionDismissa
     }
 
     @Override
+    public java.util.Map<String, String> namesOf(UUID cardId) {
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        jdbcTemplate.query("SELECT merchant_key, name FROM card_subscription_names WHERE card_id = ?",
+                rs -> {
+                    names.put(rs.getString("merchant_key"), rs.getString("name"));
+                }, cardId);
+        return names;
+    }
+
+    @Override
+    public void rename(UUID cardId, String merchantKey, String name, LocalDateTime at) {
+        jdbcTemplate.update("""
+                        INSERT INTO card_subscription_names (card_id, merchant_key, name, updated_at) VALUES (?, ?, ?, ?)
+                        ON CONFLICT (card_id, merchant_key) DO UPDATE SET name = EXCLUDED.name, updated_at = EXCLUDED.updated_at
+                        """,
+                cardId, merchantKey, name, Timestamp.valueOf(at));
+    }
+
+    @Override
+    public boolean clearName(UUID cardId, String merchantKey) {
+        return jdbcTemplate.update("DELETE FROM card_subscription_names WHERE card_id = ? AND merchant_key = ?",
+                cardId, merchantKey) > 0;
+    }
+
+    @Override
     public boolean markReminded(UUID cardId, String merchantKey, java.time.LocalDate chargeDate, LocalDateTime at) {
         return jdbcTemplate.update("""
                         INSERT INTO card_subscription_reminders (card_id, merchant_key, charge_date, reminded_at)
