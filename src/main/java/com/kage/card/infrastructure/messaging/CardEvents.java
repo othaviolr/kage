@@ -28,6 +28,12 @@ public final class CardEvents {
     public static final String LIMIT_USAGE_ALERT = "card.limit.usage-alert";
     public static final String BUDGET_ALERT = "card.budget.alert";
     public static final String DUE_DAY_CHANGED = "card.due-day.changed";
+    public static final String SUBSCRIPTION_PRICE_CHANGED = "card.subscription.price-changed";
+
+    /** @param currency moeda de {@code from}/{@code to} ("BRL" em reais); {@code annualCost} em reais */
+    public record SubscriptionPriceChangedEvent(UUID cardId, UUID subscriptionId, String name, String currency,
+                                                BigDecimal from, BigDecimal to, BigDecimal percent,
+                                                BigDecimal annualCost, Instant occurredAt) {}
 
     /** @param transitionMonth fatura de transição; nula (com as outras duas) se não havia fatura aberta */
     public record DueDayChangedEvent(UUID cardId, int dueDay, int closingDay, String transitionMonth,

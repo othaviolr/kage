@@ -48,6 +48,8 @@ public enum NotificationType {
     CARD_LIMIT_USAGE_ALERT(CARD_PURCHASES, false),
     /** Gasto de uma categoria chegou a 80% ou a 100% do orçamento (uma vez por faixa em cada fatura). */
     CARD_BUDGET_ALERT(CARD_PURCHASES, false),
+    /** Assinatura cobrada com valor diferente da cobrança anterior (reajuste ou desconto). */
+    CARD_SUBSCRIPTION_PRICE_CHANGED(CARD_PURCHASES, false),
     PASSWORD_CHANGED(SECURITY, true),
     NEW_DEVICE_LOGIN(SECURITY, true),
     LIMIT_INCREASE_REQUESTED(SECURITY, true),

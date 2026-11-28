@@ -256,6 +256,26 @@ public final class NotificationTemplates {
                 + money(budget.subtract(spent)) + ".");
     }
 
+    /**
+     * Assinatura cobrada com valor diferente do mês anterior: de quanto para quanto (na moeda do
+     * estabelecimento) e o que dá no ano em reais. Aumento que o cliente não esperava pode ser contestado.
+     */
+    public static Text subscriptionPriceChanged(String name, String currency, BigDecimal from, BigDecimal to,
+                                                BigDecimal percent, BigDecimal annualCost) {
+        boolean up = to.compareTo(from) > 0;
+        String pct = (up ? "+" : "") + percent.stripTrailingZeros().toPlainString().replace('.', ',') + "%";
+        String message = "A cobrança de " + name + " " + (up ? "subiu" : "baixou") + " de " + inCurrency(from, currency)
+                + " para " + inCurrency(to, currency) + " (" + pct + "). No ano, são " + money(annualCost) + ".";
+        if (up) message += " Se você não esperava o reajuste, confira com o estabelecimento ou conteste a compra.";
+        return new Text("Assinatura mais " + (up ? "cara" : "barata") + ": " + name, message);
+    }
+
+    /** "R$ 39,90"; em moeda estrangeira, "USD 10,00". */
+    private static String inCurrency(BigDecimal amount, String currency) {
+        return currency == null || "BRL".equalsIgnoreCase(currency) ? money(amount)
+                : money(amount).replace("R$", currency.toUpperCase(Locale.ROOT));
+    }
+
     /** Sem fatura de transição ({@code transitionMonth} nulo): só os dias novos. */
     public static Text dueDayChanged(int dueDay, int closingDay, String transitionMonth, LocalDate transitionDueDate,
                                      Long transitionDays) {

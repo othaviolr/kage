@@ -94,6 +94,7 @@ public class RegisterPurchase {
     private final InternationalPurchaseRepository internationalPurchases;
     private final PurchaseCategoryRepository categories;
     private final CategoryBudgets budgets;
+    private final CardSubscriptions subscriptions;
 
     public RegisterPurchase(CardRepository cardRepository, InvoiceRepository invoiceRepository) {
         this(cardRepository, invoiceRepository, null, null, null, null);
@@ -137,6 +138,16 @@ public class RegisterPurchase {
                             CardPurchaseControls purchaseControls, ExchangeRateProvider exchangeRates,
                             InternationalPurchaseRepository internationalPurchases, PurchaseCategoryRepository categories,
                             CategoryBudgets budgets) {
+        this(cardRepository, invoiceRepository, virtualCards, plastics, eventPublisher, limitUsageAlerts, purchaseControls,
+                exchangeRates, internationalPurchases, categories, budgets, null);
+    }
+
+    public RegisterPurchase(CardRepository cardRepository, InvoiceRepository invoiceRepository, VirtualCards virtualCards,
+                            CardPlastics plastics, CardEventPublisher eventPublisher, LimitUsageAlerts limitUsageAlerts,
+                            CardPurchaseControls purchaseControls, ExchangeRateProvider exchangeRates,
+                            InternationalPurchaseRepository internationalPurchases, PurchaseCategoryRepository categories,
+                            CategoryBudgets budgets, CardSubscriptions subscriptions) {
+        this.subscriptions = subscriptions;
         this.budgets = budgets;
         this.categories = categories;
         this.exchangeRates = exchangeRates;
@@ -249,6 +260,10 @@ public class RegisterPurchase {
         if (budgets != null) {
             // orçamento da categoria da compra, na mesma fatura do alerta de limite
             budgets.afterPurchase(savedCard.getId(), input.purchaseId(), first.getReferenceMonth());
+        }
+        if (subscriptions != null) {
+            // assinatura que veio com valor diferente do mês anterior
+            subscriptions.afterPurchase(savedCard.getId(), input.purchaseId());
         }
         return toOutput(savedCard, first, input.purchaseId(), false, fx);
     }

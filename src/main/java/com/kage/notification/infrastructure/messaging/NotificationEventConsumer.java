@@ -221,6 +221,12 @@ public class NotificationEventConsumer {
                 e.categoryLabel(), e.referenceMonth(), e.threshold(), e.usagePercent(), e.budget(), e.spent()), null, messageId);
     }
 
+    @RabbitListener(queues = "notification.card.subscription.price-changed.queue")
+    public void onSubscriptionPriceChanged(InboundEvents.SubscriptionPriceChanged e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toCardOwner(e.cardId(), NotificationType.CARD_SUBSCRIPTION_PRICE_CHANGED, NotificationTemplates.subscriptionPriceChanged(
+                e.name(), e.currency(), e.from(), e.to(), e.percent(), e.annualCost()), e.subscriptionId(), messageId);
+    }
+
     @RabbitListener(queues = "notification.card.limit.offered.queue")
     public void onLimitOffered(InboundEvents.LimitOffered e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toCardOwner(e.cardId(), NotificationType.CARD_LIMIT_OFFERED,
