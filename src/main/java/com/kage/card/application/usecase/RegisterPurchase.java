@@ -95,6 +95,7 @@ public class RegisterPurchase {
     private final PurchaseCategoryRepository categories;
     private final CategoryBudgets budgets;
     private final CardSubscriptions subscriptions;
+    private final VirtualCardLimits virtualLimits;
 
     public RegisterPurchase(CardRepository cardRepository, InvoiceRepository invoiceRepository) {
         this(cardRepository, invoiceRepository, null, null, null, null);
@@ -147,6 +148,17 @@ public class RegisterPurchase {
                             CardPurchaseControls purchaseControls, ExchangeRateProvider exchangeRates,
                             InternationalPurchaseRepository internationalPurchases, PurchaseCategoryRepository categories,
                             CategoryBudgets budgets, CardSubscriptions subscriptions) {
+        this(cardRepository, invoiceRepository, virtualCards, plastics, eventPublisher, limitUsageAlerts, purchaseControls,
+                exchangeRates, internationalPurchases, categories, budgets, subscriptions, null);
+    }
+
+    /** @param virtualLimits o teto por fatura de cada cartão virtual */
+    public RegisterPurchase(CardRepository cardRepository, InvoiceRepository invoiceRepository, VirtualCards virtualCards,
+                            CardPlastics plastics, CardEventPublisher eventPublisher, LimitUsageAlerts limitUsageAlerts,
+                            CardPurchaseControls purchaseControls, ExchangeRateProvider exchangeRates,
+                            InternationalPurchaseRepository internationalPurchases, PurchaseCategoryRepository categories,
+                            CategoryBudgets budgets, CardSubscriptions subscriptions, VirtualCardLimits virtualLimits) {
+        this.virtualLimits = virtualLimits;
         this.subscriptions = subscriptions;
         this.budgets = budgets;
         this.categories = categories;
@@ -239,6 +251,11 @@ public class RegisterPurchase {
             Invoice saved = invoiceRepository.save(invoice);
             if (first == null) first = saved;
             month = saved.getReferenceMonth().plusMonths(1); // a próxima parcela vai para o mês seguinte
+        }
+
+        if (virtualCardId != null && virtualLimits != null) {
+            // o teto do virtual na fatura da compra (ou da 1ª parcela): passou, a exceção desfaz tudo
+            virtualLimits.checkPurchase(virtualCardId, input.purchaseId(), first);
         }
 
         Card savedCard = cardRepository.save(card);

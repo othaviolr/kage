@@ -82,18 +82,22 @@ public class CardSubscriptions {
     private final CardEventPublisher eventPublisher;
     private final TransactionTemplate transactions;
     private final VirtualCards virtualCards;
+    private final VirtualCardLimits virtualLimits;
 
     public CardSubscriptions(CardRepository cardRepository, InvoiceRepository invoiceRepository,
                              InternationalPurchaseRepository internationalPurchases, DisputeRepository disputes,
                              SubscriptionDismissalRepository dismissals, CardEventPublisher eventPublisher) {
-        this(cardRepository, invoiceRepository, internationalPurchases, disputes, dismissals, eventPublisher, null, null);
+        this(cardRepository, invoiceRepository, internationalPurchases, disputes, dismissals, eventPublisher, null, null,
+                null);
     }
 
     /** @param transactions a rodada de lembretes grava cada cartão na própria transação */
     public CardSubscriptions(CardRepository cardRepository, InvoiceRepository invoiceRepository,
                              InternationalPurchaseRepository internationalPurchases, DisputeRepository disputes,
                              SubscriptionDismissalRepository dismissals, CardEventPublisher eventPublisher,
-                             TransactionTemplate transactions, VirtualCards virtualCards) {
+                             TransactionTemplate transactions, VirtualCards virtualCards,
+                             VirtualCardLimits virtualLimits) {
+        this.virtualLimits = virtualLimits;
         this.virtualCards = virtualCards;
         this.transactions = transactions;
         this.cardRepository = cardRepository;
@@ -142,10 +146,22 @@ public class CardSubscriptions {
      * assinatura de vez. Devolve os dados do virtual (número, CVV, validade) para cadastrar no site.
      */
     public VirtualCards.Details createVirtualCard(UUID cardId, UUID subscriptionId) {
+        return createVirtualCard(cardId, subscriptionId, null);
+    }
+
+    /** @param monthlyLimit teto por fatura do virtual (nulo = sem teto): um reajuste acima dele é recusado */
+    @org.springframework.transaction.annotation.Transactional
+    public VirtualCards.Details createVirtualCard(UUID cardId, UUID subscriptionId, BigDecimal monthlyLimit) {
         requireVirtualCards();
+        if (monthlyLimit != null) VirtualCardLimits.validAmount(monthlyLimit);
         requireCard(cardId);
         SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
-        return virtualCards.createForMerchant(cardId, detected.key(), detected.name());
+        VirtualCards.Details virtual = virtualCards.createForMerchant(cardId, detected.key(), detected.name());
+        if (monthlyLimit != null) {
+            if (virtualLimits == null) throw new IllegalStateException("Limite de cartão virtual não configurado");
+            virtualLimits.set(cardId, virtual.virtualCardId(), monthlyLimit);
+        }
+        return virtual;
     }
 
     /** Apaga o virtual exclusivo da assinatura: a próxima cobrança dela é recusada. */

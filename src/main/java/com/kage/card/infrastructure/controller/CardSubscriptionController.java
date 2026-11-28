@@ -6,6 +6,7 @@ import com.kage.card.application.usecase.VirtualCards;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -51,10 +52,15 @@ public class CardSubscriptionController {
 
     /** Cartão virtual exclusivo da assinatura: devolve número, CVV e validade para cadastrar no site. */
     @PostMapping("/{subscriptionId}/virtual-card")
-    public ResponseEntity<VirtualCards.Details> createVirtualCard(@PathVariable UUID id, @PathVariable UUID subscriptionId) {
+    public ResponseEntity<VirtualCards.Details> createVirtualCard(@PathVariable UUID id, @PathVariable UUID subscriptionId,
+                                                                  @RequestBody(required = false) VirtualCardRequest request) {
         accessGuard.checkCard(id);
-        return ResponseEntity.status(HttpStatus.CREATED).body(cardSubscriptions.createVirtualCard(id, subscriptionId));
+        return ResponseEntity.status(HttpStatus.CREATED).body(cardSubscriptions.createVirtualCard(id, subscriptionId,
+                request == null ? null : request.monthlyLimit()));
     }
+
+    /** @param monthlyLimit teto por fatura do virtual; nulo = sem teto */
+    public record VirtualCardRequest(java.math.BigDecimal monthlyLimit) {}
 
     /** Apaga o virtual exclusivo: a próxima cobrança da assinatura é recusada. */
     @DeleteMapping("/{subscriptionId}/virtual-card")
