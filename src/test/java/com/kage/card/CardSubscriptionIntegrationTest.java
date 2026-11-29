@@ -256,6 +256,81 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void economia_somaAsCobrancasQueNaoVieram_pausandoECancelando() {
+        Setup s = card();
+        buy(s.cardId(), "Netflix", "39.90", d(1, 15));
+        buy(s.cardId(), "Spotify", "21.90", d(1, 10));
+        buy(s.cardId(), "Spotify", "21.90", d(2, 10));
+        buy(s.cardId(), "Netflix", "39.90", d(2, 15));
+        UUID netflix = named(s.cardId(), "Netflix").id();
+        UUID spotify = named(s.cardId(), "Spotify").id();
+        today(d(2, 20));
+        VirtualCards.Details netflixVirtual = cardSubscriptions.createVirtualCard(s.cardId(), netflix);
+        VirtualCards.Details spotifyVirtual = cardSubscriptions.createVirtualCard(s.cardId(), spotify);
+
+        // pausou logo depois de criar o virtual, mas a Netflix ainda cobrava no físico: não economizou nada
+        cardSubscriptions.pause(s.cardId(), netflix, d(3, 1));
+        today(d(3, 2));
+        cardSubscriptions.runPauseEnds(d(3, 2));
+        CardSubscriptions.Savings none = cardSubscriptions.savings(s.cardId(), null);
+        assertThat(none.year()).isEqualTo(2035);
+        assertThat(none.saved()).isEqualByComparingTo("0");
+        assertThat(none.subscriptions()).isEmpty();
+        assertThat(none.message()).isEqualTo(
+                "Nenhuma economia com assinaturas em 2035: pause ou cancele uma pelo cartão virtual exclusivo dela.");
+
+        buyWithVirtual(s.cardId(), "Spotify", "21.90", d(3, 10), spotifyVirtual.number());
+        buyWithVirtual(s.cardId(), "Netflix", "39.90", d(3, 15), netflixVirtual.number());
+        today(d(3, 20));
+        cardSubscriptions.deleteVirtualCard(s.cardId(), spotify); // cancelou o Spotify
+        buyWithVirtual(s.cardId(), "Netflix", "44.90", d(4, 15), netflixVirtual.number()); // reajuste
+        today(d(4, 20));
+        cardSubscriptions.pause(s.cardId(), netflix, d(7, 20)); // pula maio, junho e julho
+
+        today(d(6, 1));
+        CardSubscriptions.Savings savings = cardSubscriptions.savings(s.cardId(), null);
+        assertThat(savings.saved()).isEqualByComparingTo("88.70");
+        assertThat(savings.savedByPausing()).isEqualByComparingTo("44.90");
+        assertThat(savings.savedByCancelling()).isEqualByComparingTo("43.80");
+        assertThat(savings.upcoming()).isEqualByComparingTo("89.80");
+        assertThat(savings.savedAllTime()).isEqualByComparingTo("88.70");
+        assertThat(savings.message()).isEqualTo("Você economizou R$ 88,70 em 2035 pausando e cancelando assinaturas. "
+                + "Com as pausas em andamento, mais R$ 89,80.");
+        assertThat(savings.subscriptions()).extracting(CardSubscriptions.SavingsItem::name).containsExactly("Netflix", "Spotify");
+        assertThat(savings.subscriptions().get(0)).satisfies(n -> {
+            assertThat(n.subscriptionId()).isEqualTo(netflix);
+            assertThat(n.status()).isEqualTo("PAUSED");
+            assertThat(n.saved()).isEqualByComparingTo("44.90"); // pelo valor reajustado
+            assertThat(n.upcoming()).isEqualByComparingTo("89.80");
+            assertThat(n.skippedCharges()).isEqualTo(1);
+            assertThat(n.charges()).extracting(CardSubscriptions.SavedCharge::date, CardSubscriptions.SavedCharge::upcoming)
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple(d(5, 15), false),
+                            org.assertj.core.groups.Tuple.tuple(d(6, 15), true),
+                            org.assertj.core.groups.Tuple.tuple(d(7, 15), true));
+        });
+        assertThat(savings.subscriptions().get(1)).satisfies(sp -> {
+            assertThat(sp.status()).isEqualTo("INACTIVE");
+            assertThat(sp.saved()).isEqualByComparingTo("43.80");
+            assertThat(sp.upcoming()).isEqualByComparingTo("0");
+            assertThat(sp.charges()).extracting(CardSubscriptions.SavedCharge::date, CardSubscriptions.SavedCharge::reason)
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple(d(4, 10), "CANCELLED"),
+                            org.assertj.core.groups.Tuple.tuple(d(5, 10), "CANCELLED"));
+        });
+
+        // outro ano: nada; ano fora do alcance: erro
+        assertThat(cardSubscriptions.savings(s.cardId(), 2034).subscriptions()).isEmpty();
+        assertThat(cardSubscriptions.savings(s.cardId(), 2034).savedAllTime()).isEqualByComparingTo("88.70");
+        assertThatThrownBy(() -> cardSubscriptions.savings(s.cardId(), 2037))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class).hasMessage("Ano inválido: 2037");
+
+        // "não é assinatura" sai da economia
+        cardSubscriptions.dismiss(s.cardId(), spotify);
+        assertThat(cardSubscriptions.savings(s.cardId(), null).saved()).isEqualByComparingTo("44.90");
+        assertThat(cardSubscriptions.savings(s.cardId(), null).message()).isEqualTo(
+                "Você economizou R$ 44,90 em 2035 pausando assinaturas. Com as pausas em andamento, mais R$ 89,80.");
+    }
+
+    @Test
     void faturaFechou_resumoDasAssinaturas_quantoMudouEQuaisNaoVieram() {
         Setup s = card(); // fecha dia 10: a fatura de fevereiro vai de 11/01 a 10/02
         String summary = "CARD_SUBSCRIPTION_SUMMARY";

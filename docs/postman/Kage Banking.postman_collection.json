@@ -37438,6 +37438,120 @@
               }
             }
           ]
+        },
+        {
+          "name": "42.73 Economia das assinaturas: ainda nenhuma",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "const year = new Date().getFullYear();",
+                  "pm.test('Ano de hoje por padrão', () => pm.expect(s.year).to.eql(year));",
+                  "pm.test('As cobranças da coleção são de 2035/2036: nenhuma deixou de vir ainda', () => { pm.expect(s.saved).to.eql(0); pm.expect(s.savedByPausing).to.eql(0); pm.expect(s.savedByCancelling).to.eql(0); pm.expect(s.savedAllTime).to.eql(0); pm.expect(s.subscriptions).to.eql([]); });",
+                  "pm.test('Frase pronta', () => pm.expect(s.message).to.eql(`Nenhuma economia com assinaturas em ${year}: pause ou cancele uma pelo cartão virtual exclusivo dela.`));",
+                  "pm.test('Campos', () => pm.expect(Object.keys(s)).to.eql(['cardId', 'year', 'saved', 'savedByPausing', 'savedByCancelling', 'upcoming', 'savedAllTime', 'message', 'subscriptions']));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/savings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "savings"
+              ]
+            }
+          }
+        },
+        {
+          "name": "42.74 Economia de um ano escolhido",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('O ano pedido', () => { pm.expect(s.year).to.eql(2025); pm.expect(s.upcoming).to.eql(0); pm.expect(s.message).to.include('em 2025'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/savings?year=2025",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "savings"
+              ],
+              "query": [
+                {
+                  "key": "year",
+                  "value": "2025"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "42.75 Economia de um ano fora do alcance -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Ano inválido: 1999'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/savings?year=1999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "savings"
+              ],
+              "query": [
+                {
+                  "key": "year",
+                  "value": "1999"
+                }
+              ]
+            }
+          }
         }
       ]
     },
