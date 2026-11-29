@@ -27,6 +27,8 @@ import java.util.stream.Collectors;
  *   <li>só compras à vista (parcela não é assinatura);</li>
  *   <li>mesmo estabelecimento: a descrição normalizada ({@link #merchantKey}) — sem acento, maiúsculas,
  *       sem pontuação nem números soltos ("NETFLIX.COM 0123" = "NETFLIX");</li>
+ *   <li>os dias em que o cliente pausou a assinatura ({@link Paused}) não contam no intervalo: pular um mês
+ *       pausado não quebra a sequência nem faz a assinatura parecer cancelada;</li>
  *   <li>ritmo mensal: a sequência mais recente de cobranças com {@value #MIN_DAYS} a {@value #MAX_DAYS}
  *       dias entre uma e outra (dia 31 → 28 de fevereiro cabe). Uma compra avulsa fora do ritmo encerra
  *       a sequência;</li>
@@ -64,8 +66,33 @@ public final class SubscriptionPolicy {
      */
     public record PriceChange(String currency, BigDecimal from, BigDecimal to, BigDecimal percent, LocalDate at) {}
 
-    /** @param charges a sequência mensal, da mais antiga para a mais recente */
-    public record Detected(String key, List<Charge> charges) {
+    /**
+     * Assinatura pausada de {@code from} até a véspera de {@code until}: as cobranças nesse tempo são
+     * recusadas, então a falta delas não quebra a sequência.
+     */
+    public record Paused(LocalDate from, LocalDate until) {
+
+        boolean covers(LocalDate day) {
+            return !day.isBefore(from) && day.isBefore(until);
+        }
+
+        /** Quantos dias desta pausa caem em [{@code start}, {@code end}). */
+        long overlap(LocalDate start, LocalDate end) {
+            LocalDate a = start.isAfter(from) ? start : from;
+            LocalDate b = end.isBefore(until) ? end : until;
+            return a.isBefore(b) ? ChronoUnit.DAYS.between(a, b) : 0;
+        }
+    }
+
+    /**
+     * @param charges a sequência mensal, da mais antiga para a mais recente
+     * @param pauses  as pausas do estabelecimento (as que acabaram e a em andamento)
+     */
+    public record Detected(String key, List<Charge> charges, List<Paused> pauses) {
+
+        public Detected(String key, List<Charge> charges) {
+            this(key, charges, List.of());
+        }
 
         public Charge last() {
             return charges.get(charges.size() - 1);
@@ -99,13 +126,32 @@ public final class SubscriptionPolicy {
             return Optional.empty();
         }
 
+        /** Cobrou há até {@value #INACTIVE_AFTER_DAYS} dias, sem contar os dias pausados. */
         public boolean activeOn(LocalDate today) {
-            return !today.isAfter(last().chargedAt().toLocalDate().plusDays(INACTIVE_AFTER_DAYS));
+            LocalDate last = last().chargedAt().toLocalDate();
+            return !today.isAfter(last.plusDays(INACTIVE_AFTER_DAYS + pausedDays(pauses, last, today)));
         }
 
-        /** Mesmo dia, no mês seguinte ao da última (dia 31 → último dia do mês curto). */
+        /**
+         * Mesmo dia, no mês seguinte ao da última (dia 31 → último dia do mês curto); o mês que cai numa
+         * pausa é pulado.
+         */
         public LocalDate nextChargeDate() {
-            return last().chargedAt().toLocalDate().plusMonths(1);
+            LocalDate last = last().chargedAt().toLocalDate();
+            for (int months = 1; ; months++) {
+                LocalDate next = last.plusMonths(months);
+                if (pauses.stream().noneMatch(p -> p.covers(next))) return next;
+            }
+        }
+
+        /** Está pausada nesse dia. */
+        public boolean pausedOn(LocalDate day) {
+            return pauses.stream().anyMatch(p -> p.covers(day));
+        }
+
+        /** Teve pausa entre {@code start} e {@code end} (exclusive). */
+        public boolean pausedBetween(LocalDate start, LocalDate end) {
+            return pausedDays(pauses, start, end) > 0;
         }
     }
 
@@ -125,27 +171,38 @@ public final class SubscriptionPolicy {
 
     /** As assinaturas entre as compras à vista de um cartão, na ordem em que o estabelecimento apareceu. */
     public static List<Detected> detect(List<Charge> charges) {
+        return detect(charges, Map.of());
+    }
+
+    /** @param pauses as pausas de cada estabelecimento, pela chave ({@link #merchantKey}) */
+    public static List<Detected> detect(List<Charge> charges, Map<String, List<Paused>> pauses) {
         Map<String, List<Charge>> byMerchant = new LinkedHashMap<>();
         charges.stream().sorted(ORDER).forEach(charge -> {
             String key = merchantKey(charge.description());
             if (key != null) byMerchant.computeIfAbsent(key, k -> new ArrayList<>()).add(charge);
         });
         List<Detected> detected = new ArrayList<>();
-        byMerchant.forEach((key, list) -> detectOne(key, list).ifPresent(detected::add));
+        byMerchant.forEach((key, list) -> detectOne(key, list, pauses.getOrDefault(key, List.of())).ifPresent(detected::add));
         return detected;
     }
 
     /** {@code sameMerchant}: as compras de um estabelecimento só, em qualquer ordem. */
     public static Optional<Detected> detectOne(String key, List<Charge> sameMerchant) {
+        return detectOne(key, sameMerchant, List.of());
+    }
+
+    /** @param pauses as pausas desse estabelecimento */
+    public static Optional<Detected> detectOne(String key, List<Charge> sameMerchant, List<Paused> pauses) {
         if (sameMerchant.size() < 2) return Optional.empty();
         List<Charge> sorted = sameMerchant.stream().sorted(ORDER).toList();
         // a sequência mensal que termina na cobrança mais recente
         List<Charge> run = new ArrayList<>();
         run.add(sorted.get(sorted.size() - 1));
         for (int i = sorted.size() - 2; i >= 0; i--) {
-            long days = ChronoUnit.DAYS.between(sorted.get(i).chargedAt().toLocalDate(),
-                    run.get(run.size() - 1).chargedAt().toLocalDate());
-            if (days < MIN_DAYS || days > MAX_DAYS) break;
+            LocalDate before = sorted.get(i).chargedAt().toLocalDate();
+            LocalDate after = run.get(run.size() - 1).chargedAt().toLocalDate();
+            long days = ChronoUnit.DAYS.between(before, after);
+            if (days < MIN_DAYS || days > MAX_DAYS + pausedDays(pauses, before, after)) break;
             run.add(sorted.get(i));
         }
         if (run.size() < 2) return Optional.empty();
@@ -154,7 +211,11 @@ public final class SubscriptionPolicy {
         for (int i = 1; i < run.size() && !repeated; i++) {
             repeated = sameValue(run.get(i - 1), run.get(i));
         }
-        return repeated ? Optional.of(new Detected(key, List.copyOf(run))) : Optional.empty();
+        return repeated ? Optional.of(new Detected(key, List.copyOf(run), List.copyOf(pauses))) : Optional.empty();
+    }
+
+    private static long pausedDays(List<Paused> pauses, LocalDate start, LocalDate end) {
+        return pauses.stream().mapToLong(p -> p.overlap(start, end)).sum();
     }
 
     private static boolean sameValue(Charge a, Charge b) {

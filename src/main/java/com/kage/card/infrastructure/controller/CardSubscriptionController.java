@@ -67,6 +67,24 @@ public class CardSubscriptionController {
 
     public record NameRequest(String name) {}
 
+    /** Pausa até {@code resumeOn}: o virtual exclusivo recusa as cobranças até a véspera e volta sozinho nesse dia. */
+    @PutMapping("/{subscriptionId}/pause")
+    public ResponseEntity<CardSubscriptions.Item> pause(@PathVariable UUID id, @PathVariable UUID subscriptionId,
+                                                        @RequestBody PauseRequest request) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.ok(cardSubscriptions.pause(id, subscriptionId, request == null ? null : request.resumeOn()));
+    }
+
+    /** Acaba a pausa agora. */
+    @DeleteMapping("/{subscriptionId}/pause")
+    public ResponseEntity<CardSubscriptions.Item> resume(@PathVariable UUID id, @PathVariable UUID subscriptionId) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.ok(cardSubscriptions.resume(id, subscriptionId));
+    }
+
+    /** @param resumeOn o dia em que a assinatura volta a aceitar cobranças */
+    public record PauseRequest(java.time.LocalDate resumeOn) {}
+
     /** Cartão virtual exclusivo da assinatura: devolve número, CVV e validade para cadastrar no site. */
     @PostMapping("/{subscriptionId}/virtual-card")
     public ResponseEntity<VirtualCards.Details> createVirtualCard(@PathVariable UUID id, @PathVariable UUID subscriptionId,

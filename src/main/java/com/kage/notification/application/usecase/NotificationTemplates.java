@@ -309,6 +309,12 @@ public final class NotificationTemplates {
                 + "estabelecimento antes.");
     }
 
+    /** A pausa da assinatura acabou: o virtual exclusivo voltou a aceitar as cobranças. */
+    public static Text subscriptionResumed(String name) {
+        return new Text("Assinatura retomada: " + name, "A pausa acabou e o cartão virtual voltou a aceitar as cobranças de "
+                + name + ". Se ainda não quer, pause de novo pelo app.");
+    }
+
     /** Assinatura que mudou de valor na fatura (percentual sobre o valor anterior, na moeda dela). */
     public record PriceChange(String name, BigDecimal percent) {}
 

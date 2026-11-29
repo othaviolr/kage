@@ -4,7 +4,9 @@ import com.kage.card.domain.entity.Card;
 import com.kage.card.domain.entity.VirtualCard;
 import com.kage.card.domain.enums.CardStatus;
 import com.kage.card.domain.enums.VirtualCardKind;
+import com.kage.card.domain.enums.VirtualCardStatus;
 import com.kage.card.domain.repository.CardRepository;
+import com.kage.card.domain.repository.SubscriptionPauseRepository;
 import com.kage.card.domain.repository.VirtualCardMerchantRepository;
 import com.kage.card.domain.repository.VirtualCardRepository;
 import com.kage.card.domain.service.SubscriptionPolicy;
@@ -15,6 +17,7 @@ import com.kage.shared.domain.exception.NotFoundException;
 import com.kage.shared.domain.exception.ValidationException;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -37,17 +40,19 @@ public class VirtualCards {
     public static final int MAX_ACTIVE = 10;
     private static final int NUMBER_ATTEMPTS = 3;
     private static final DateTimeFormatter EXPIRY = DateTimeFormatter.ofPattern("MM/yy");
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     public record Input(UUID cardId, String nickname, String kind) {}
 
     /**
      * Sem o número completo: é o que aparece na lista.
      *
-     * @param merchant estabelecimento de que o virtual é exclusivo; nulo = compra em qualquer lugar
+     * @param merchant    estabelecimento de que o virtual é exclusivo; nulo = compra em qualquer lugar
+     * @param resumesOn a assinatura do exclusivo está pausada (o virtual bloqueado) e volta nesse dia; nulo = não está
      */
     public record Output(UUID virtualCardId, UUID cardId, String nickname, String kind, String maskedNumber,
                          String expiry, String status, LocalDateTime createdAt, LocalDateTime expiresAt,
-                         LocalDateTime deletedAt, String merchant) {}
+                         LocalDateTime deletedAt, String merchant, LocalDate resumesOn) {}
 
     /** Os dados para preencher no site. Só para o dono do cartão e só de virtual que ainda vale. */
     public record Details(UUID virtualCardId, String nickname, String kind, String number, String cvv, String expiry,
@@ -57,16 +62,27 @@ public class VirtualCards {
     private final VirtualCardRepository virtualCardRepository;
     private final CardNumberService numbers;
     private final VirtualCardMerchantRepository merchants;
+    private final SubscriptionPauseRepository pauses;
 
     public VirtualCards(CardRepository cardRepository, VirtualCardRepository virtualCardRepository,
                         CardNumberService numbers) {
         this(cardRepository, virtualCardRepository, numbers, null);
     }
 
-    /** @param merchants os virtuais exclusivos de um estabelecimento */
     public VirtualCards(CardRepository cardRepository, VirtualCardRepository virtualCardRepository,
                         CardNumberService numbers, VirtualCardMerchantRepository merchants) {
+        this(cardRepository, virtualCardRepository, numbers, merchants, null);
+    }
+
+    /**
+     * @param merchants os virtuais exclusivos de um estabelecimento
+     * @param pauses    as pausas das assinaturas (o exclusivo bloqueado até um dia)
+     */
+    public VirtualCards(CardRepository cardRepository, VirtualCardRepository virtualCardRepository,
+                        CardNumberService numbers, VirtualCardMerchantRepository merchants,
+                        SubscriptionPauseRepository pauses) {
         this.merchants = merchants;
+        this.pauses = pauses;
         this.cardRepository = cardRepository;
         this.virtualCardRepository = virtualCardRepository;
         this.numbers = numbers;
@@ -109,7 +125,7 @@ public class VirtualCards {
                 .filter(v -> !v.isDeleted() && !v.isExpired(now))
                 .filter(v -> locked.containsKey(v.id()) && locked.get(v.id()).merchantKey().equals(merchantKey))
                 .findFirst()
-                .map(v -> toOutput(v, now, locked.get(v.id()).merchantName()));
+                .map(v -> toOutput(v, now, locked.get(v.id()).merchantName(), resumesOn(v.id())));
     }
 
     private VirtualCard newVirtual(UUID cardId, String nickname, VirtualCardKind kind) {
@@ -142,7 +158,7 @@ public class VirtualCards {
         LocalDateTime now = DomainTime.now();
         Map<UUID, VirtualCardMerchantRepository.Merchant> locked = lockedOf(cardId);
         return virtualCardRepository.findByCardId(cardId).stream()
-                .map(v -> toOutput(v, now, merchantName(locked, v.id()))).toList();
+                .map(v -> toOutput(v, now, merchantName(locked, v.id()), resumesOn(v.id()))).toList();
     }
 
     public Details details(UUID cardId, UUID virtualCardId) {
@@ -176,14 +192,92 @@ public class VirtualCards {
         return save(find(cardId, virtualCardId).block());
     }
 
+    /** Desbloquear na mão também acaba com a pausa da assinatura, se houver. */
     @Transactional
     public Output unblock(UUID cardId, UUID virtualCardId) {
-        return save(find(cardId, virtualCardId).unblock());
+        VirtualCard virtual = find(cardId, virtualCardId).unblock();
+        closePause(virtual.id());
+        return save(virtual);
     }
 
     @Transactional
     public Output delete(UUID cardId, UUID virtualCardId) {
-        return save(find(cardId, virtualCardId).delete());
+        VirtualCard virtual = find(cardId, virtualCardId).delete();
+        closePause(virtual.id());
+        return save(virtual);
+    }
+
+    /**
+     * Pausa a assinatura do virtual exclusivo vivo desse estabelecimento: ele fica bloqueado (as cobranças
+     * são recusadas) até a véspera de {@code until}, quando {@link #endPause} o desbloqueia. Pausar de novo
+     * troca a data. Se já estava bloqueado na mão, só passa a ter dia para voltar. Chamar numa transação.
+     *
+     * @return o virtual; vazio se o estabelecimento não tem virtual exclusivo vivo
+     */
+    public Optional<Output> pauseForMerchant(UUID cardId, String merchantKey, LocalDate until) {
+        requirePauses();
+        Optional<Output> live = forMerchant(cardId, merchantKey);
+        if (live.isEmpty()) return Optional.empty();
+        VirtualCard virtual = virtualCardRepository.findById(live.get().virtualCardId()).orElseThrow();
+        Optional<SubscriptionPauseRepository.Pause> open = pauses.findOpen(virtual.id());
+        if (open.isPresent()) {
+            pauses.changeUntil(open.get().id(), until);
+        } else {
+            if (virtual.status() != VirtualCardStatus.BLOCKED) {
+                virtual = virtual.block();
+                virtualCardRepository.update(virtual);
+            }
+            pauses.insert(new SubscriptionPauseRepository.Pause(UUID.randomUUID(), cardId, merchantKey, virtual.id(),
+                    DomainTime.today(), until, null), DomainTime.now());
+        }
+        return Optional.of(toOutput(virtual, DomainTime.now(), live.get().merchant(), until));
+    }
+
+    /**
+     * Acaba a pausa hoje (o cliente desistiu dela ou chegou o dia): o virtual volta a aceitar as
+     * cobranças. Chamar numa transação.
+     *
+     * @return o virtual desbloqueado; vazio se ele não estava pausado, ou se foi apagado ou expirou (aí só
+     *         fecha a pausa)
+     */
+    public Optional<Output> endPause(UUID virtualCardId) {
+        requirePauses();
+        SubscriptionPauseRepository.Pause open = pauses.findOpen(virtualCardId).orElse(null);
+        if (open == null) return Optional.empty();
+        LocalDate today = DomainTime.today();
+        pauses.end(open.id(), open.resumesOn().isBefore(today) ? open.resumesOn() : today);
+        VirtualCard virtual = virtualCardRepository.findById(virtualCardId).orElseThrow();
+        LocalDateTime now = DomainTime.now();
+        if (virtual.isDeleted() || virtual.isExpired(now)) return Optional.empty();
+        if (virtual.status() == VirtualCardStatus.BLOCKED) {
+            virtual = virtual.unblock();
+            virtualCardRepository.update(virtual);
+        }
+        return Optional.of(toOutput(virtual, now, merchantName(lockedOf(virtual.cardId()), virtual.id()), null));
+    }
+
+    /** As pausas em andamento que voltam até esse dia (o job diário as termina). */
+    public List<SubscriptionPauseRepository.Pause> pausesEndingBy(LocalDate date) {
+        return pauses == null ? List.of() : pauses.findOpenEndingBy(date);
+    }
+
+    /** O histórico de pausas do cartão (para a detecção de assinatura descontar os dias pausados). */
+    public List<SubscriptionPauseRepository.Pause> pausesOf(UUID cardId) {
+        return pauses == null ? List.of() : pauses.findByCardId(cardId);
+    }
+
+    private void closePause(UUID virtualCardId) {
+        if (pauses == null) return;
+        pauses.findOpen(virtualCardId).ifPresent(p -> pauses.end(p.id(), DomainTime.today()));
+    }
+
+    private LocalDate resumesOn(UUID virtualCardId) {
+        return pauses == null ? null : pauses.findOpen(virtualCardId).map(SubscriptionPauseRepository.Pause::resumesOn)
+                .orElse(null);
+    }
+
+    private void requirePauses() {
+        if (pauses == null || merchants == null) throw new IllegalStateException("Pausa de assinatura não configurada");
     }
 
     /** Cartão físico cancelado: os virtuais morrem com ele. Chamar na transação do cancelamento. */
@@ -218,6 +312,15 @@ public class VirtualCards {
         VirtualCard virtual = virtualCardRepository.findByNumberHash(numbers.hash(digits))
                 .filter(v -> v.cardId().equals(cardId))
                 .orElseThrow(() -> new NotFoundException("Cartão virtual não encontrado"));
+        if (pauses != null && virtual.status() == VirtualCardStatus.BLOCKED && merchants != null) {
+            Optional<SubscriptionPauseRepository.Pause> open = pauses.findOpen(virtual.id());
+            if (open.isPresent()) {
+                String name = merchants.find(virtual.id()).map(VirtualCardMerchantRepository.Merchant::merchantName)
+                        .orElse(virtual.nickname());
+                throw new BusinessRuleException("Assinatura de " + name + " pausada: volta em "
+                        + open.get().resumesOn().format(DAY));
+            }
+        }
         virtual.requireUsable(DomainTime.now());
         if (merchants != null) {
             merchants.find(virtual.id()).ifPresent(m -> {
@@ -244,7 +347,8 @@ public class VirtualCards {
 
     private Output save(VirtualCard virtual) {
         virtualCardRepository.update(virtual);
-        return toOutput(virtual, DomainTime.now(), merchantName(lockedOf(virtual.cardId()), virtual.id()));
+        return toOutput(virtual, DomainTime.now(), merchantName(lockedOf(virtual.cardId()), virtual.id()),
+                resumesOn(virtual.id()));
     }
 
     private Details details(VirtualCard v, String number, String merchant) {
@@ -252,9 +356,10 @@ public class VirtualCards {
                 v.expiry().format(EXPIRY), v.displayStatus(DomainTime.now()), v.expiresAt(), merchant);
     }
 
-    private static Output toOutput(VirtualCard v, LocalDateTime now, String merchant) {
+    private static Output toOutput(VirtualCard v, LocalDateTime now, String merchant, LocalDate resumesOn) {
         return new Output(v.id(), v.cardId(), v.nickname(), v.kind().name(), "•••• " + v.lastDigits(),
-                v.expiry().format(EXPIRY), v.displayStatus(now), v.createdAt(), v.expiresAt(), v.deletedAt(), merchant);
+                v.expiry().format(EXPIRY), v.displayStatus(now), v.createdAt(), v.expiresAt(), v.deletedAt(), merchant,
+                resumesOn);
     }
 
     private Map<UUID, VirtualCardMerchantRepository.Merchant> lockedOf(UUID cardId) {

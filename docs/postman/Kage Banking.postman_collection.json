@@ -36807,6 +36807,637 @@
               }
             }
           ]
+        },
+        {
+          "name": "42.58 Pausar a Streamly: volta daqui a 30 dias",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}/pause",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}",
+                "pause"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumeOn\": \"{{asResumeOn}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = new Date(); d.setDate(d.getDate() + 30);",
+                  "pm.collectionVariables.set('asResumeOn', d.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.collectionVariables.set('asStreamlyVcId', s.virtualCard.virtualCardId);",
+                  "pm.test('Pausada até o dia', () => { pm.expect(s.status).to.eql('PAUSED'); pm.expect(s.resumesOn).to.eql(pm.collectionVariables.get('asResumeOn')); });",
+                  "pm.test('O virtual exclusivo ficou bloqueado', () => { pm.expect(s.virtualCard.status).to.eql('BLOCKED'); pm.expect(s.virtualCard.resumesOn).to.eql(s.resumesOn); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.59 Pausar sem dizer quando volta -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}/pause",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}",
+                "pause"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Informe quando a assinatura volta (resumeOn)'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.60 Pausa de mais de 180 dias -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}/pause",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}",
+                "pause"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumeOn\": \"{{asTooLate}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = new Date(); d.setDate(d.getDate() + 200);",
+                  "pm.collectionVariables.set('asTooLate', d.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Pausa de no máximo 180 dias'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.61 Na lista: pausada e fora dos totais",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "const s = body.subscriptions.find(x => x.id === pm.collectionVariables.get('asStreamlyId'));",
+                  "pm.test('PAUSED, com o dia da volta', () => { pm.expect(s.status).to.eql('PAUSED'); pm.expect(s.resumesOn).to.eql(pm.collectionVariables.get('asResumeOn')); });",
+                  "pm.test('Não conta nas ativas', () => pm.expect(body.subscriptions.filter(x => x.status === 'ACTIVE' && !x.dismissed).length).to.eql(body.activeCount));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.62 Dados do virtual da Streamly",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/virtual-cards/{{asStreamlyVcId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "virtual-cards",
+                "{{asStreamlyVcId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('asStreamlyVcNumber', pm.response.json().number);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.63 A Streamly cobra durante a pausa -> 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Streamly\",\n  \"amount\": 10,\n  \"purchasedAt\": \"2036-06-03T10:00:00\",\n  \"virtualCardNumber\": \"{{asStreamlyVcNumber}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const [y, m, d] = pm.collectionVariables.get('asResumeOn').split('-');",
+                  "pm.test('Mensagem com o dia da volta', () => pm.expect(pm.response.json().message).to.eql(`Assinatura de Streamly pausada: volta em ${d}/${m}/${y}`));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.64 Rodar o fim das pausas no dia da volta (backoffice)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/card-subscriptions/pauses/run?date={{asResumeOn}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "card-subscriptions",
+                "pauses",
+                "run"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "{{asResumeOn}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('A Streamly voltou', () => pm.expect(pm.response.json().resumed).to.be.at.least(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.65 Aviso: assinatura retomada",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_RESUMED');",
+                  "pm.test('Um aviso', () => pm.expect(r.length, 'chega pelo RabbitMQ; se falhar, rode de novo').to.eql(1));",
+                  "pm.test('Texto', () => { pm.expect(r[0].title).to.eql('Assinatura retomada: Streamly'); pm.expect(r[0].message).to.eql('A pausa acabou e o cartão virtual voltou a aceitar as cobranças de Streamly. Se ainda não quer, pause de novo pelo app.'); pm.expect(r[0].referenceId).to.eql(pm.collectionVariables.get('asStreamlyId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.66 A Streamly voltou: virtual desbloqueado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('Sem pausa', () => { pm.expect(s.status).to.not.eql('PAUSED'); pm.expect(s.resumesOn).to.eql(null); pm.expect(s.virtualCard.status).to.eql('ACTIVE'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.67 Acabar a pausa sem estar pausada -> 404",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}/pause",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}",
+                "pause"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('A assinatura não está pausada'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.68 Pausar de novo",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}/pause",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}",
+                "pause"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumeOn\": \"{{asResumeOn}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Pausada', () => pm.expect(pm.response.json().status).to.eql('PAUSED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.69 Desistir da pausa: volta na hora",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}/pause",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}",
+                "pause"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('Sem pausa e desbloqueado', () => { pm.expect(s.resumesOn).to.eql(null); pm.expect(s.virtualCard.status).to.eql('ACTIVE'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.70 Pausar mais uma vez",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/{{asStreamlyId}}/pause",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "{{asStreamlyId}}",
+                "pause"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumeOn\": \"{{asResumeOn}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.71 Desbloquear o virtual na mão também acaba a pausa",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/virtual-cards/{{asStreamlyVcId}}/unblock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "virtual-cards",
+                "{{asStreamlyVcId}}",
+                "unblock"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Sem pausa', () => { pm.expect(pm.response.json().status).to.eql('ACTIVE'); pm.expect(pm.response.json().resumesOn).to.eql(null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.72 Só a volta automática avisou",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_RESUMED');",
+                  "pm.test('Continua um', () => pm.expect(r.length).to.eql(1));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

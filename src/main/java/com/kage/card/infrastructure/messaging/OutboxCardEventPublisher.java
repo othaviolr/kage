@@ -131,6 +131,12 @@ public class OutboxCardEventPublisher implements CardEventPublisher {
     }
 
     @Override
+    public void publishSubscriptionResumed(UUID cardId, UUID subscriptionId, String name, UUID virtualCardId) {
+        outbox.publish(CardEvents.EXCHANGE, CardEvents.SUBSCRIPTION_RESUMED, new CardEvents.SubscriptionResumedEvent(
+                cardId, subscriptionId, name, virtualCardId, DomainTime.instant()));
+    }
+
+    @Override
     public void publishSubscriptionSummary(com.kage.card.application.usecase.CardSubscriptions.Summary s) {
         outbox.publish(CardEvents.EXCHANGE, CardEvents.SUBSCRIPTION_SUMMARY, new CardEvents.SubscriptionSummaryEvent(
                 s.cardId(), s.referenceMonth(), s.count(), s.total(), s.annualCost(),

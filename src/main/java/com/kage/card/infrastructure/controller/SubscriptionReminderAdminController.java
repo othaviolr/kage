@@ -30,4 +30,10 @@ public class SubscriptionReminderAdminController {
     public ResponseEntity<CardSubscriptions.RunOutput> run(@RequestParam(required = false) LocalDate date) {
         return ResponseEntity.ok(cardSubscriptions.runReminders(date != null ? date : LocalDate.now(clock)));
     }
+
+    /** Termina as pausas que acabam até o dia (?date=, padrão hoje): os virtuais voltam a aceitar cobranças. */
+    @PostMapping("/pauses/run")
+    public ResponseEntity<CardSubscriptions.PauseRunOutput> runPauses(@RequestParam(required = false) LocalDate date) {
+        return ResponseEntity.ok(cardSubscriptions.runPauseEnds(date != null ? date : LocalDate.now(clock)));
+    }
 }

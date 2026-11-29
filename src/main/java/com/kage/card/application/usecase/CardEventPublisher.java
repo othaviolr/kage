@@ -126,6 +126,12 @@ public interface CardEventPublisher {
                                      java.math.BigDecimal amount, java.math.BigDecimal cost,
                                      java.time.LocalDate chargeDate, int daysLeft);
 
+    /**
+     * A pausa da assinatura acabou: o virtual exclusivo voltou a aceitar as cobranças. Chamar dentro da
+     * transação que o desbloqueou.
+     */
+    void publishSubscriptionResumed(UUID cardId, UUID subscriptionId, String name, UUID virtualCardId);
+
     /** Resumo das assinaturas da fatura que fechou. Chamar dentro da transação do fechamento. */
     void publishSubscriptionSummary(CardSubscriptions.Summary summary);
 

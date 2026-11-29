@@ -113,6 +113,9 @@ public final class InboundEvents {
                                        BigDecimal cost, LocalDate chargeDate, int daysLeft) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record SubscriptionResumed(UUID cardId, UUID subscriptionId, String name, UUID virtualCardId) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record SubscriptionSummaryChange(String name, String currency, BigDecimal from, BigDecimal to,
                                             BigDecimal percent) {}
 

@@ -32,6 +32,10 @@ public final class CardEvents {
     public static final String SUBSCRIPTION_DETECTED = "card.subscription.detected";
     public static final String SUBSCRIPTION_UPCOMING = "card.subscription.upcoming";
     public static final String SUBSCRIPTION_SUMMARY = "card.subscription.summary";
+    public static final String SUBSCRIPTION_RESUMED = "card.subscription.resumed";
+
+    public record SubscriptionResumedEvent(UUID cardId, UUID subscriptionId, String name, UUID virtualCardId,
+                                           Instant occurredAt) {}
 
     public record SubscriptionSummaryChange(String name, String currency, BigDecimal from, BigDecimal to,
                                             BigDecimal percent) {}

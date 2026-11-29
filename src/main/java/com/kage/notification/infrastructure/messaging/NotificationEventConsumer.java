@@ -239,6 +239,12 @@ public class NotificationEventConsumer {
                 e.name(), e.currency(), e.amount(), e.cost(), e.chargeDate(), e.daysLeft()), e.subscriptionId(), messageId);
     }
 
+    @RabbitListener(queues = "notification.card.subscription.resumed.queue")
+    public void onSubscriptionResumed(InboundEvents.SubscriptionResumed e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toCardOwner(e.cardId(), NotificationType.CARD_SUBSCRIPTION_RESUMED,
+                NotificationTemplates.subscriptionResumed(e.name()), e.subscriptionId(), messageId);
+    }
+
     @RabbitListener(queues = "notification.card.subscription.summary.queue")
     public void onSubscriptionSummary(InboundEvents.SubscriptionSummary e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toCardOwner(e.cardId(), NotificationType.CARD_SUBSCRIPTION_SUMMARY, NotificationTemplates.subscriptionSummary(

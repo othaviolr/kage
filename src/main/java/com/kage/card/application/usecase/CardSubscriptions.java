@@ -12,6 +12,7 @@ import com.kage.card.domain.service.InternationalPurchasePolicy;
 import com.kage.card.domain.service.SubscriptionPolicy;
 import com.kage.card.domain.valueobject.InvoiceItem;
 import com.kage.shared.domain.DomainTime;
+import com.kage.shared.domain.exception.BusinessRuleException;
 import com.kage.shared.domain.exception.NotFoundException;
 import com.kage.shared.domain.exception.ValidationException;
 
@@ -61,11 +62,19 @@ public class CardSubscriptions {
     /** @param reminders lembretes enviados nesta rodada */
     public record RunOutput(LocalDate date, int cardsChecked, int reminders) {}
 
+    /** @param resumed assinaturas que voltaram a aceitar cobranças nesta rodada */
+    public record PauseRunOutput(LocalDate date, int pausesEnded, int resumed) {}
+
+    /** Pausa de no máximo tantos dias (dá para pausar de novo depois). */
+    public static final int MAX_PAUSE_DAYS = 180;
+
     public enum Status {
         /** Cobrou há até {@value SubscriptionPolicy#INACTIVE_AFTER_DAYS} dias. */
         ACTIVE,
         /** Sem cobrança há mais tempo: parece cancelada. */
-        INACTIVE
+        INACTIVE,
+        /** O cliente pausou: o virtual exclusivo recusa as cobranças até {@code resumesOn}. */
+        PAUSED
     }
 
     /** Cobrança da assinatura: {@code amount} na moeda do estabelecimento, {@code cost} em reais com IOF. */
@@ -82,13 +91,14 @@ public class CardSubscriptions {
      * @param name            o nome dado pelo cliente ou, sem ele, {@code defaultName}
      * @param defaultName     a descrição da 1ª cobrança da sequência
      * @param renamed         o cliente deu um nome
+     * @param resumesOn       pausada (o virtual exclusivo bloqueado) e volta nesse dia; nulo = não está
      */
     public record Item(UUID id, String name, String defaultName, boolean renamed, String currency, BigDecimal amount, BigDecimal monthlyCost,
                        BigDecimal annualCost, String status, LocalDate firstChargeDate, LocalDate lastChargeDate,
                        LocalDate nextChargeDate, SubscriptionPolicy.PriceChange lastPriceChange, boolean dismissed,
-                       List<Charge> charges, VirtualCards.Output virtualCard) {}
+                       List<Charge> charges, VirtualCards.Output virtualCard, LocalDate resumesOn) {}
 
-    /** Totais só das ativas e não dispensadas. */
+    /** Totais só das ativas e não dispensadas (pausada não conta: não está cobrando). */
     public record Output(UUID cardId, List<Item> subscriptions, int activeCount, BigDecimal monthlyTotal,
                          BigDecimal annualTotal) {}
 
@@ -134,7 +144,7 @@ public class CardSubscriptions {
         LocalDate today = DomainTime.today();
         Set<String> dismissed = dismissals.findByCardId(cardId);
         Map<String, String> names = dismissals.namesOf(cardId);
-        List<Item> items = SubscriptionPolicy.detect(charges(cardId)).stream()
+        List<Item> items = detectAll(cardId).stream()
                 .map(d -> item(cardId, d, today, dismissed.contains(d.key()), names.get(d.key())))
                 .sorted(Comparator.comparing(Item::dismissed)
                         .thenComparing(i -> !Status.ACTIVE.name().equals(i.status()))
@@ -229,6 +239,70 @@ public class CardSubscriptions {
         return virtualCards.delete(cardId, virtual.virtualCardId());
     }
 
+    /**
+     * Pula meses sem cancelar: o virtual exclusivo da assinatura fica bloqueado até a véspera de
+     * {@code resumeOn} (as cobranças nesse tempo são recusadas, com o aviso de compra recusada) e volta
+     * sozinho nesse dia ({@link #runPauseEnds}). Pausar de novo troca a data. Os dias pausados não contam
+     * na detecção: a assinatura não some nem parece cancelada, e a próxima cobrança esperada pula os meses
+     * pausados. Sem virtual exclusivo não dá: o Kage só consegue recusar a cobrança no número dele.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public Item pause(UUID cardId, UUID subscriptionId, LocalDate resumeOn) {
+        requireVirtualCards();
+        requireCard(cardId);
+        LocalDate today = DomainTime.today();
+        if (resumeOn == null) throw new ValidationException("Informe quando a assinatura volta (resumeOn)");
+        if (!resumeOn.isAfter(today)) throw new ValidationException("A assinatura tem de voltar depois de hoje");
+        if (resumeOn.isAfter(today.plusDays(MAX_PAUSE_DAYS))) {
+            throw new ValidationException("Pausa de no máximo " + MAX_PAUSE_DAYS + " dias");
+        }
+        SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
+        virtualCards.pauseForMerchant(cardId, detected.key(), resumeOn).orElseThrow(() -> new BusinessRuleException(
+                "Crie o cartão virtual exclusivo da assinatura para poder pausar"));
+        return item(cardId, find(cardId, subscriptionId));
+    }
+
+    /** Acaba a pausa hoje: o virtual exclusivo volta a aceitar as cobranças. */
+    @org.springframework.transaction.annotation.Transactional
+    public Item resume(UUID cardId, UUID subscriptionId) {
+        requireVirtualCards();
+        requireCard(cardId);
+        SubscriptionPolicy.Detected detected = find(cardId, subscriptionId);
+        VirtualCards.Output virtual = virtualCards.forMerchant(cardId, detected.key())
+                .filter(v -> v.resumesOn() != null)
+                .orElseThrow(() -> new NotFoundException("A assinatura não está pausada"));
+        virtualCards.endPause(virtual.virtualCardId());
+        return item(cardId, find(cardId, subscriptionId));
+    }
+
+    /**
+     * Rodada diária (job ou backoffice): termina as pausas que voltam até {@code today} — o virtual
+     * desbloqueia e o cliente é avisado. Um dia sem rodada não perde nada (pega as atrasadas). Virtual
+     * apagado ou expirado nesse meio-tempo só fecha a pausa, sem aviso. Cada pausa na própria transação.
+     */
+    public PauseRunOutput runPauseEnds(LocalDate today) {
+        if (transactions == null) throw new IllegalStateException("Transações não configuradas");
+        requireVirtualCards();
+        List<com.kage.card.domain.repository.SubscriptionPauseRepository.Pause> due = virtualCards.pausesEndingBy(today);
+        int resumed = 0;
+        for (var pause : due) {
+            try {
+                Boolean done = transactions.execute(tx -> {
+                    Optional<VirtualCards.Output> virtual = virtualCards.endPause(pause.virtualCardId());
+                    if (virtual.isEmpty()) return false;
+                    eventPublisher.publishSubscriptionResumed(pause.cardId(), idOf(pause.cardId(), pause.merchantKey()),
+                            virtual.get().merchant(), pause.virtualCardId());
+                    return true;
+                });
+                if (Boolean.TRUE.equals(done)) resumed++;
+            } catch (RuntimeException e) {
+                logger.warn("Fim da pausa do virtual {} fica para a próxima rodada: {}", pause.virtualCardId(), e.getMessage());
+            }
+        }
+        if (!due.isEmpty()) logger.info("Pausas de assinatura terminadas em {}: {} ({} voltaram)", today, due.size(), resumed);
+        return new PauseRunOutput(today, due.size(), resumed);
+    }
+
     private void requireVirtualCards() {
         if (virtualCards == null) throw new IllegalStateException("Cartões virtuais não configurados");
     }
@@ -256,13 +330,14 @@ public class CardSubscriptions {
         if (key == null) return;
         List<SubscriptionPolicy.Charge> sameMerchant = all.stream()
                 .filter(c -> key.equals(SubscriptionPolicy.merchantKey(c.description()))).toList();
-        SubscriptionPolicy.Detected detected = SubscriptionPolicy.detectOne(key, sameMerchant).orElse(null);
+        List<SubscriptionPolicy.Paused> paused = pausesByKey(cardId).getOrDefault(key, List.of());
+        SubscriptionPolicy.Detected detected = SubscriptionPolicy.detectOne(key, sameMerchant, paused).orElse(null);
         if (detected == null || !detected.last().purchaseId().equals(purchaseId)) return;
         if (dismissals.isDismissed(cardId, key)) return;
         BigDecimal monthly = charge.cost();
         List<SubscriptionPolicy.Charge> before = sameMerchant.stream().filter(c -> !c.purchaseId().equals(purchaseId))
                 .toList();
-        if (SubscriptionPolicy.detectOne(key, before).isEmpty()) {
+        if (SubscriptionPolicy.detectOne(key, before, paused).isEmpty()) {
             eventPublisher.publishSubscriptionDetected(cardId, idOf(cardId, key), nameOf(cardId, detected), charge.currency(),
                     charge.amount(), monthly.multiply(BigDecimal.valueOf(12)), detected.nextChargeDate());
             return;
@@ -298,7 +373,7 @@ public class CardSubscriptions {
     private int remind(UUID cardId, LocalDate today) {
         Set<String> dismissed = dismissals.findByCardId(cardId);
         int sent = 0;
-        for (SubscriptionPolicy.Detected d : SubscriptionPolicy.detect(charges(cardId))) {
+        for (SubscriptionPolicy.Detected d : detectAll(cardId)) {
             if (dismissed.contains(d.key()) || !d.activeOn(today)) continue;
             LocalDate next = d.nextChargeDate();
             long days = java.time.temporal.ChronoUnit.DAYS.between(today, next);
@@ -328,7 +403,7 @@ public class CardSubscriptions {
         BigDecimal annual = BigDecimal.ZERO;
         List<SummaryChange> changes = new ArrayList<>();
         List<String> missing = new ArrayList<>();
-        for (SubscriptionPolicy.Detected d : SubscriptionPolicy.detect(charges(cardId))) {
+        for (SubscriptionPolicy.Detected d : detectAll(cardId)) {
             if (dismissed.contains(d.key())) continue;
             String name = names.getOrDefault(d.key(), d.name());
             int lastHere = -1;
@@ -345,7 +420,9 @@ public class CardSubscriptions {
                 annual = annual.add(d.charges().get(lastHere).cost().multiply(BigDecimal.valueOf(12)));
                 d.changeAt(lastHere).ifPresent(c ->
                         changes.add(new SummaryChange(name, c.currency(), c.from(), c.to(), c.percent())));
-            } else if (before.contains(d.last().purchaseId())) {
+            } else if (before.contains(d.last().purchaseId())
+                    && !d.pausedBetween(d.last().chargedAt().toLocalDate(), DomainTime.today().plusDays(1))) {
+                // pausada não "sumiu": o cliente pulou o mês
                 missing.add(name);
             }
         }
@@ -354,6 +431,18 @@ public class CardSubscriptions {
                 List.copyOf(changes), List.copyOf(missing));
         eventPublisher.publishSubscriptionSummary(summary);
         return Optional.of(summary);
+    }
+
+    /** As assinaturas do cartão, descontando os dias pausados de cada uma. */
+    private List<SubscriptionPolicy.Detected> detectAll(UUID cardId) {
+        return SubscriptionPolicy.detect(charges(cardId), pausesByKey(cardId));
+    }
+
+    private Map<String, List<SubscriptionPolicy.Paused>> pausesByKey(UUID cardId) {
+        if (virtualCards == null) return Map.of();
+        return virtualCards.pausesOf(cardId).stream().collect(Collectors.groupingBy(
+                com.kage.card.domain.repository.SubscriptionPauseRepository.Pause::merchantKey,
+                Collectors.mapping(p -> new SubscriptionPolicy.Paused(p.pausedOn(), p.end()), Collectors.toList())));
     }
 
     private static Set<UUID> purchasesOf(Invoice invoice) {
@@ -367,24 +456,27 @@ public class CardSubscriptions {
     }
 
     private SubscriptionPolicy.Detected find(UUID cardId, UUID subscriptionId) {
-        return SubscriptionPolicy.detect(charges(cardId)).stream()
+        return detectAll(cardId).stream()
                 .filter(d -> idOf(cardId, d.key()).equals(subscriptionId)).findFirst()
                 .orElseThrow(() -> new NotFoundException("Assinatura não encontrada"));
     }
 
     private Item item(UUID cardId, SubscriptionPolicy.Detected d, LocalDate today, boolean dismissed, String customName) {
         SubscriptionPolicy.Charge last = d.last();
+        VirtualCards.Output virtual = virtualCards == null ? null : virtualCards.forMerchant(cardId, d.key()).orElse(null);
+        LocalDate resumesOn = virtual == null ? null : virtual.resumesOn();
         boolean active = d.activeOn(today);
+        Status status = resumesOn != null ? Status.PAUSED : active ? Status.ACTIVE : Status.INACTIVE;
         List<Charge> history = new ArrayList<>();
         for (SubscriptionPolicy.Charge c : d.charges()) {
             history.add(new Charge(c.purchaseId(), c.chargedAt().toLocalDate(), c.currency(), c.amount(), c.cost()));
         }
         return new Item(idOf(cardId, d.key()), customName != null ? customName : d.name(), d.name(), customName != null,
                 last.currency(), last.amount(), last.cost(),
-                last.cost().multiply(BigDecimal.valueOf(12)), (active ? Status.ACTIVE : Status.INACTIVE).name(),
+                last.cost().multiply(BigDecimal.valueOf(12)), status.name(),
                 d.charges().get(0).chargedAt().toLocalDate(), last.chargedAt().toLocalDate(),
-                active ? d.nextChargeDate() : null, d.lastPriceChange().orElse(null), dismissed, List.copyOf(history),
-                virtualCards == null ? null : virtualCards.forMerchant(cardId, d.key()).orElse(null));
+                status != Status.INACTIVE ? d.nextChargeDate() : null, d.lastPriceChange().orElse(null), dismissed,
+                List.copyOf(history), virtual, resumesOn);
     }
 
     /** As compras à vista do cartão que valeram: sem parceladas e sem as contestadas (em análise ou procedentes). */
