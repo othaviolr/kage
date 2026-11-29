@@ -233,9 +233,12 @@ public class PaymentConfig {
 
     @Bean
     public PixSplits pixSplits(JdbcTemplate jdbcTemplate, PixCharges pixCharges, PixEventPublisher pixEventPublisher,
-                               org.springframework.transaction.PlatformTransactionManager transactionManager) {
+                               org.springframework.transaction.PlatformTransactionManager transactionManager,
+                               com.kage.payment.domain.repository.PixKeyRepository pixKeyRepository,
+                               com.kage.payment.domain.service.AccountHolderDirectory accountHolderDirectory) {
         return new PixSplits(new JdbcPixSplitRepository(jdbcTemplate), pixCharges, pixEventPublisher,
-                new org.springframework.transaction.support.TransactionTemplate(transactionManager));
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager), pixKeyRepository,
+                accountHolderDirectory);
     }
 
     /** Aviso de vencimento das contas divididas: todo dia às 09:00 (desligado junto com os PIX agendados). */

@@ -1,6 +1,7 @@
 package com.kage.payment.infrastructure.controller;
 
 import com.kage.auth.infrastructure.security.AccessGuard;
+import com.kage.payment.application.usecase.PixCopyPaste;
 import com.kage.payment.application.usecase.PixSplits;
 import com.kage.payment.domain.service.BillSplitPolicy;
 import org.springframework.http.HttpStatus;
@@ -25,17 +26,19 @@ public class PixSplitController {
 
     private final PixSplits pixSplits;
     private final AccessGuard accessGuard;
+    private final PixCopyPaste pixCopyPaste;
 
-    public PixSplitController(PixSplits pixSplits, AccessGuard accessGuard) {
+    public PixSplitController(PixSplits pixSplits, AccessGuard accessGuard, PixCopyPaste pixCopyPaste) {
         this.pixSplits = pixSplits;
         this.accessGuard = accessGuard;
+        this.pixCopyPaste = pixCopyPaste;
     }
 
     @PostMapping
     public ResponseEntity<PixSplits.SplitView> create(@RequestBody CreateRequest request) {
         accessGuard.checkAccount(request.accountId());
         List<BillSplitPolicy.Participant> participants = request.participants() == null ? List.of()
-                : request.participants().stream().map(p -> new BillSplitPolicy.Participant(p.name(), p.amount())).toList();
+                : request.participants().stream().map(p -> new BillSplitPolicy.Participant(p.name(), p.amount(), p.pixKey())).toList();
         return ResponseEntity.status(HttpStatus.CREATED).body(pixSplits.create(request.accountId(), request.pixKey(),
                 request.description(), request.total(), request.includeMe(), request.validForDays(), participants));
     }
@@ -45,6 +48,26 @@ public class PixSplitController {
         accessGuard.checkAccount(accountId);
         return ResponseEntity.ok(pixSplits.list(accountId));
     }
+
+    /** As partes que essa conta deve em divisões de outros clientes Kage (o copia e cola de cada uma). */
+    @GetMapping("/requests")
+    public ResponseEntity<List<PixSplits.Request>> requests(@RequestParam UUID accountId) {
+        accessGuard.checkAccount(accountId);
+        return ResponseEntity.ok(pixSplits.requestsOf(accountId));
+    }
+
+    /** Quem deve paga a sua parte com um toque: o PIX sai da conta dele pelo copia e cola da parte. */
+    @PostMapping("/{splitId}/parts/{position}/pay")
+    public ResponseEntity<PixCopyPaste.Paid> pay(@PathVariable UUID splitId, @PathVariable int position,
+                                                 @RequestBody PayRequest request) {
+        UUID accountId = request == null ? null : request.accountId();
+        if (accountId == null) throw new com.kage.shared.domain.exception.ValidationException("Informe a conta que paga (accountId)");
+        accessGuard.checkAccount(accountId);
+        String code = pixSplits.codeToPay(splitId, position, accountId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(pixCopyPaste.pay(accountId, code, null, null));
+    }
+
+    public record PayRequest(UUID accountId) {}
 
     @GetMapping("/{splitId}")
     public ResponseEntity<PixSplits.SplitView> get(@PathVariable UUID splitId) {
@@ -72,6 +95,9 @@ public class PixSplitController {
     public record CreateRequest(UUID accountId, String pixKey, String description, BigDecimal total, Boolean includeMe,
                                 Integer validForDays, List<ParticipantRequest> participants) {}
 
-    /** @param amount nulo = parte igual do que sobra */
-    public record ParticipantRequest(String name, BigDecimal amount) {}
+    /**
+     * @param amount nulo = parte igual do que sobra
+     * @param pixKey chave PIX de um cliente Kage: ele recebe o pedido no app (o nome, se faltar, é o dele)
+     */
+    public record ParticipantRequest(String name, BigDecimal amount, String pixKey) {}
 }

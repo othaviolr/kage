@@ -38771,6 +38771,598 @@
               }
             }
           ]
+        },
+        {
+          "name": "43.26 Chave aleatória de quem paga (contato Kage)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\",\n  \"keyType\": \"RANDOM\",\n  \"keyValue\": \"{{sqPixKey}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('sqPixKey', 'amigo-' + pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.27 Pizza: 50 com um contato Kage (pela chave) e o Davi",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Pizza\",\n  \"total\": 50,\n  \"includeMe\": false,\n  \"validForDays\": 2,\n  \"participants\": [\n    {\n      \"pixKey\": \"{{sqPixKey}}\"\n    },\n    {\n      \"name\": \"Davi\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const s = pm.response.json();",
+                  "pm.collectionVariables.set('spSplit4Id', s.id);",
+                  "const e = s.expiresAt.slice(0, 10).split('-'); pm.collectionVariables.set('spPizzaUntil', `${e[2]}/${e[1]}`);",
+                  "pm.test('Sem nome: o do cadastro', () => pm.expect(s.participants.map(p => p.name)).to.eql(['Cliente', 'Davi']));",
+                  "pm.test('Só o contato Kage é contato Kage', () => pm.expect(s.participants.map(p => p.kageContact)).to.eql([true, false]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.28 O contato Kage recebeu o pedido no app",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{sqCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{sqCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const until = pm.collectionVariables.get('spPizzaUntil');",
+                  "const r = pm.response.json().notifications.filter(x => x.type === 'PIX_SPLIT_REQUESTED');",
+                  "pm.test('Um pedido', () => pm.expect(r.length, 'chega pelo RabbitMQ; se falhar, rode de novo').to.eql(1));",
+                  "pm.test('Texto', () => { pm.expect(r[0].title).to.eql('Cliente dividiu \"Pizza\" com você'); pm.expect(r[0].message).to.eql(`Sua parte é R$ 25,00 (vale até ${until}). Pague pelo app, em Divisões.`); pm.expect(r[0].referenceId).to.eql(pm.collectionVariables.get('spSplit4Id')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.29 As partes que o contato deve",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/requests?accountId={{sqAccountId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "accountId",
+                  "value": "{{sqAccountId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().find(x => x.splitId === pm.collectionVariables.get('spSplit4Id'));",
+                  "pm.test('A da pizza, em aberto', () => { pm.expect(r.position).to.eql(1); pm.expect(r.organizerName).to.eql('Cliente'); pm.expect(r.amount).to.eql(25); pm.expect(r.status).to.eql('OPEN'); pm.expect(r.pixCopyPaste).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.30 Pagar a parte do Davi -> 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit4Id}}/parts/2/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit4Id}}",
+                "parts",
+                "2",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Parte não encontrada'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.31 Pagar a sua parte com um toque",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{spIdem4}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit4Id}}/parts/1/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit4Id}}",
+                "parts",
+                "1",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('spIdem4', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('O PIX saiu', () => { pm.expect(pm.response.json().amount).to.eql(25); pm.expect(pm.response.json().transactionId).to.be.a('string'); });",
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.32 A parte do contato ficou paga",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/requests?accountId={{sqAccountId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "accountId",
+                  "value": "{{sqAccountId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().find(x => x.splitId === pm.collectionVariables.get('spSplit4Id'));",
+                  "pm.test('Paga', () => { pm.expect(r.status, 'o PIX conclui pelo RabbitMQ; se falhar, rode de novo').to.eql('PAID'); pm.expect(r.paidAt).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.33 Pagar de novo -> 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit4Id}}/parts/1/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit4Id}}",
+                "parts",
+                "1",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Você já pagou sua parte'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.34 Chave que não é de cliente Kage -> 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Pizza\",\n  \"total\": 50,\n  \"participants\": [\n    {\n      \"name\": \"Zé\",\n      \"pixKey\": \"ninguem-{{spSplit4Id}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql(`A chave PIX ninguem-${pm.collectionVariables.get('spSplit4Id')} não é de um cliente Kage`));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.35 A própria chave -> 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Pizza\",\n  \"total\": 50,\n  \"participants\": [\n    {\n      \"name\": \"Eu\",\n      \"pixKey\": \"{{spPixKey}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql(`A chave PIX ${pm.collectionVariables.get('spPixKey')} é sua: para entrar na divisão, use includeMe`));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.36 Café: 20 com o contato Kage",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Café\",\n  \"total\": 20,\n  \"includeMe\": false,\n  \"participants\": [\n    {\n      \"name\": \"Bia\",\n      \"pixKey\": \"{{sqPixKey}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('spSplit5Id', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.37 Lembrar: o contato Kage recebe no app",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().reminders;",
+                  "pm.test('A Bia, avisada no app', () => { pm.expect(r.map(x => x.name)).to.eql(['Bia']); pm.expect(r[0].notifiedInApp).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.38 O lembrete na caixa de entrada do contato",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{sqCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{sqCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().notifications.filter(x => x.type === 'PIX_SPLIT_REMINDER');",
+                  "pm.test('Um lembrete', () => pm.expect(r.length, 'chega pelo RabbitMQ; se falhar, rode de novo').to.eql(1));",
+                  "pm.test('Texto', () => { pm.expect(r[0].title).to.eql('Lembrete de Cliente: \"Café\"'); pm.expect(r[0].message).to.eql('Falta a sua parte, de R$ 20,00. Pague pelo app, em Divisões.'); });"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

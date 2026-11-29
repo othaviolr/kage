@@ -72,6 +72,115 @@ class PixSplitsIntegrationTest extends AbstractIntegrationTest {
         return new BillSplitPolicy.Participant(name, null);
     }
 
+    private record Contact(UUID customerId, UUID accountId, String key) {}
+
+    /** Outro cliente Kage, com saldo e chave PIX (nos testes, todo cliente se chama "Cliente de Teste"). */
+    private Contact contact() {
+        UUID customerId = newActiveCustomerId();
+        UUID accountId = newAccountIdFor(customerId);
+        depositAccount.execute(new DepositAccount.Input(accountId, new BigDecimal("500.00")));
+        String key = "amigo-" + UUID.randomUUID();
+        registerPixKey.execute(new RegisterPixKey.Input(accountId, PixKeyType.RANDOM, key));
+        return new Contact(customerId, accountId, key);
+    }
+
+    private void await(UUID customerId, String type, int count) {
+        awaitUntil(() -> notifications(customerId, type).size() >= count, Duration.ofSeconds(15));
+    }
+
+    @Test
+    void contatoKage_recebeOPedidoNoApp_veASuaParte_ePagaComUmToque() {
+        Organizer o = organizer();
+        Contact bia = contact();
+        Contact caio = contact();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Churrasco", new BigDecimal("90"), false, 2,
+                List.of(new BillSplitPolicy.Participant(null, null, bia.key()), // sem nome: o do cadastro
+                        new BillSplitPolicy.Participant("Caio", null, "  " + caio.key() + " "),
+                        p("Davi")));
+        assertThat(split.participants()).extracting(PixSplits.PartView::name).containsExactly("Cliente", "Caio", "Davi");
+        assertThat(split.participants()).extracting(PixSplits.PartView::kageContact).containsExactly(true, true, false);
+        String until = split.expiresAt().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"));
+
+        // o pedido chega no app de quem é cliente Kage
+        await(bia.customerId(), "PIX_SPLIT_REQUESTED", 1);
+        await(caio.customerId(), "PIX_SPLIT_REQUESTED", 1);
+        assertThat(notifications(bia.customerId(), "PIX_SPLIT_REQUESTED")).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Cliente dividiu \"Churrasco\" com você");
+            assertThat(n.message()).isEqualTo("Sua parte é R$ 30,00 (vale até " + until + "). Pague pelo app, em Divisões.");
+            assertThat(n.referenceId()).isEqualTo(split.id());
+        });
+        assertThat(notifications(o.customerId(), "PIX_SPLIT_REQUESTED")).isEmpty();
+
+        // e ela vê a sua parte, com o copia e cola
+        assertThat(pixSplits.requestsOf(bia.accountId())).singleElement().satisfies(r -> {
+            assertThat(r.splitId()).isEqualTo(split.id());
+            assertThat(r.position()).isEqualTo(1);
+            assertThat(r.organizerName()).isEqualTo("Cliente");
+            assertThat(r.description()).isEqualTo("Churrasco");
+            assertThat(r.amount()).isEqualByComparingTo("30.00");
+            assertThat(r.status()).isEqualTo("OPEN");
+            assertThat(r.pixCopyPaste()).isEqualTo(split.participants().get(0).pixCopyPaste());
+            assertThat(r.expiresAt()).isEqualTo(split.expiresAt());
+        });
+        // só paga a própria parte
+        assertThatThrownBy(() -> pixSplits.codeToPay(split.id(), 1, caio.accountId()))
+                .isInstanceOf(NotFoundException.class).hasMessage("Parte não encontrada");
+        assertThatThrownBy(() -> pixSplits.codeToPay(split.id(), 3, bia.accountId()))
+                .isInstanceOf(NotFoundException.class).hasMessage("Parte não encontrada");
+
+        // paga com um toque: o PIX sai da conta dela pelo código da parte
+        UUID tx = pixCopyPaste.pay(bia.accountId(), pixSplits.codeToPay(split.id(), 1, bia.accountId()), null, null)
+                .transactionId();
+        awaitUntil(() -> pixTransactionRepository.findById(tx)
+                .map(t -> t.getStatus() == PixTransactionStatus.COMPLETED).orElse(false), Duration.ofSeconds(15));
+        assertThat(pixSplits.requestsOf(bia.accountId())).singleElement().satisfies(r -> {
+            assertThat(r.status()).isEqualTo("PAID");
+            assertThat(r.paidAt()).isNotNull();
+        });
+        assertThat(pixSplits.get(split.id()).participants().get(0).status()).isEqualTo("PAID");
+        assertThatThrownBy(() -> pixSplits.codeToPay(split.id(), 1, bia.accountId()))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Você já pagou sua parte");
+
+        // o lembrete: o Caio recebe no app; o Davi, só pelo texto que quem organizou manda
+        PixSplits.RemindOutput reminders = pixSplits.remind(split.id());
+        assertThat(reminders.reminders()).extracting(PixSplits.Reminder::name).containsExactly("Caio", "Davi");
+        assertThat(reminders.reminders()).extracting(PixSplits.Reminder::notifiedInApp).containsExactly(true, false);
+        await(caio.customerId(), "PIX_SPLIT_REMINDER", 1);
+        assertThat(notifications(caio.customerId(), "PIX_SPLIT_REMINDER")).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Lembrete de Cliente: \"Churrasco\"");
+            assertThat(n.message()).isEqualTo("Falta a sua parte, de R$ 30,00 (vale até " + until + "). Pague pelo app, em Divisões.");
+        });
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(bia.customerId(), "PIX_SPLIT_REMINDER")).as("ela já pagou").isEmpty();
+
+        // cancelada: a parte do Caio não paga mais
+        pixSplits.cancel(split.id());
+        assertThatThrownBy(() -> pixSplits.codeToPay(split.id(), 2, caio.accountId()))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("A divisão foi cancelada");
+        assertThat(pixSplits.requestsOf(caio.accountId())).singleElement()
+                .satisfies(r -> assertThat(r.status()).isEqualTo("CANCELLED"));
+    }
+
+    @Test
+    void contatoKage_chaveDeForaSuaOuRepetida_naoCriaNada() {
+        Organizer o = organizer();
+        Contact bia = contact();
+        String unknown = "ninguem-" + UUID.randomUUID();
+        assertThatThrownBy(() -> pixSplits.create(o.accountId(), o.key(), "Pizza", new BigDecimal("60"), null, null,
+                List.of(new BillSplitPolicy.Participant("Zé", null, unknown))))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("A chave PIX " + unknown + " não é de um cliente Kage");
+        assertThatThrownBy(() -> pixSplits.create(o.accountId(), o.key(), "Pizza", new BigDecimal("60"), null, null,
+                List.of(new BillSplitPolicy.Participant("Eu", null, o.key()))))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessage("A chave PIX " + o.key() + " é sua: para entrar na divisão, use includeMe");
+        assertThatThrownBy(() -> pixSplits.create(o.accountId(), o.key(), "Pizza", new BigDecimal("60"), null, null,
+                List.of(new BillSplitPolicy.Participant("Bia", null, bia.key()),
+                        new BillSplitPolicy.Participant("Beatriz", null, bia.key()))))
+                .isInstanceOf(ValidationException.class).hasMessage("A mesma pessoa aparece duas vezes na divisão");
+        assertThat(pixSplits.list(o.accountId())).isEmpty();
+        assertThat(pixSplits.requestsOf(bia.accountId())).isEmpty();
+    }
+
     @Test
     void cadaUmPagaASuaParte_eQuemOrganizouEAvisadoQuandoTodosPagaram() {
         Organizer o = organizer();

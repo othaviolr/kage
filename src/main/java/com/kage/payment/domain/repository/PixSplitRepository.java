@@ -18,8 +18,16 @@ public interface PixSplitRepository {
                  LocalDateTime createdAt, LocalDateTime cancelledAt, LocalDateTime completedAt, LocalDateTime expiresAt,
                  LocalDateTime expiryRemindedAt) {}
 
-    /** @param remindedAt a última vez que quem organizou pediu o lembrete desta parte */
-    record Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt) {}
+    /**
+     * @param remindedAt      a última vez que quem organizou pediu o lembrete desta parte
+     * @param debtorAccountId a conta Kage de quem deve esta parte (informado pela chave PIX); nula = só o nome
+     */
+    record Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt,
+                UUID debtorAccountId) {
+        public Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt) {
+            this(splitId, position, name, amount, chargeId, remindedAt, null);
+        }
+    }
 
     void insert(Split split, List<Part> parts);
 
@@ -33,6 +41,9 @@ public interface PixSplitRepository {
 
     /** Na ordem em que as pessoas foram informadas. */
     List<Part> partsOf(UUID splitId);
+
+    /** As partes que essa conta Kage deve, das divisões mais recentes para as mais antigas. */
+    List<Part> findByDebtor(UUID debtorAccountId, int limit);
 
     /** A divisão de que essa cobrança é uma parte. */
     Optional<UUID> splitOfCharge(UUID chargeId);

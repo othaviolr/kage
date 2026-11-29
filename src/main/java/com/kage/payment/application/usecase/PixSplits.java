@@ -1,6 +1,10 @@
 package com.kage.payment.application.usecase;
 
+import com.kage.payment.domain.entity.PixKey;
+import com.kage.payment.domain.enums.PixKeyStatus;
+import com.kage.payment.domain.repository.PixKeyRepository;
 import com.kage.payment.domain.repository.PixSplitRepository;
+import com.kage.payment.domain.service.AccountHolderDirectory;
 import com.kage.payment.domain.repository.PixSplitRepository.Part;
 import com.kage.payment.domain.repository.PixSplitRepository.Split;
 import com.kage.payment.domain.service.BillSplitPolicy;
@@ -21,7 +25,8 @@ import java.util.UUID;
  * Dividir a conta com PIX: o cliente informa o total, a descrição e quem vai pagar (com valor combinado
  * ou não), e o Kage divide ({@link BillSplitPolicy}) e gera uma cobrança PIX de <b>uso único</b> para cada
  * parte ({@link PixCharges}), com a mensagem "descrição - nome". Cada um paga a sua pelo copia e cola, de
- * qualquer banco; a divisão mostra quem já pagou, quanto entrou e quanto falta. Quem organizou recebe o
+ * qualquer banco. Quem é cliente Kage pode ser informado pela chave PIX: recebe o pedido e os lembretes no
+ * app, vê as partes que deve ({@link #requestsOf}) e paga com um toque ({@link #codeToPay}); a divisão mostra quem já pagou, quanto entrou e quanto falta. Quem organizou recebe o
  * "Cobrança paga" de cada parte e, quando a última é paga, o aviso de que todos pagaram.
  */
 public class PixSplits {
@@ -30,14 +35,34 @@ public class PixSplits {
     static final int MAX_DESCRIPTION = 40;
 
     /**
-     * @param status    OPEN, PROCESSING (o PIX está a caminho), PAID, EXPIRED ou CANCELLED
-     * @param payerName quem pagou (o PIX concluído); nulo enquanto não pagou
+     * @param status      OPEN, PROCESSING (o PIX está a caminho), PAID, EXPIRED ou CANCELLED
+     * @param payerName   quem pagou (o PIX concluído); nulo enquanto não pagou
+     * @param kageContact a pessoa foi informada pela chave PIX de um cliente Kage (recebe os avisos no app)
      */
     public record PartView(int position, String name, BigDecimal amount, UUID chargeId, String pixCopyPaste,
-                           String status, String payerName, LocalDateTime paidAt, LocalDateTime lastRemindedAt) {}
+                           String status, String payerName, LocalDateTime paidAt, LocalDateTime lastRemindedAt,
+                           boolean kageContact) {}
 
-    /** O que mandar para quem falta pagar: o texto pronto (com o copia e cola) para colar numa conversa. */
-    public record Reminder(int position, String name, BigDecimal amount, String pixCopyPaste, String text) {}
+    /**
+     * O que mandar para quem falta pagar: o texto pronto (com o copia e cola) para colar numa conversa.
+     *
+     * @param notifiedInApp a pessoa é cliente Kage: o lembrete já chegou no app dela
+     */
+    public record Reminder(int position, String name, BigDecimal amount, String pixCopyPaste, String text,
+                           boolean notifiedInApp) {}
+
+    /**
+     * Uma parte que o cliente deve na divisão de outro cliente Kage.
+     *
+     * @param status OPEN, PROCESSING, PAID, EXPIRED ou CANCELLED (o da parte)
+     */
+    public record Request(UUID splitId, int position, String organizerName, String description, BigDecimal amount,
+                          String status, String pixCopyPaste, LocalDateTime expiresAt, LocalDateTime paidAt,
+                          LocalDateTime requestedAt) {}
+
+    /** O pedido da parte (ou o lembrete, {@code reminder}) para quem deve, cliente Kage. */
+    public record PartRequested(UUID splitId, int position, UUID debtorAccountId, String organizerName, String description,
+                                BigDecimal amount, LocalDateTime expiresAt, boolean reminder) {}
 
     public record RemindOutput(UUID splitId, String description, LocalDateTime remindedAt, List<Reminder> reminders) {}
 
@@ -71,14 +96,23 @@ public class PixSplits {
     private final PixCharges pixCharges;
     private final PixEventPublisher events;
     private final org.springframework.transaction.support.TransactionTemplate transactions;
+    private final PixKeyRepository pixKeys;
+    private final AccountHolderDirectory holders;
 
     public PixSplits(PixSplitRepository splits, PixCharges pixCharges, PixEventPublisher events) {
-        this(splits, pixCharges, events, null);
+        this(splits, pixCharges, events, null, null, null);
     }
 
-    /** @param transactions a rodada dos avisos de vencimento grava cada divisão na própria transação */
+    /**
+     * @param transactions a rodada dos avisos de vencimento grava cada divisão na própria transação
+     * @param pixKeys      para achar o cliente Kage pela chave PIX do participante
+     * @param holders      o nome de quem organizou (nos avisos) e de quem deve (quando falta o nome)
+     */
     public PixSplits(PixSplitRepository splits, PixCharges pixCharges, PixEventPublisher events,
-                     org.springframework.transaction.support.TransactionTemplate transactions) {
+                     org.springframework.transaction.support.TransactionTemplate transactions, PixKeyRepository pixKeys,
+                     AccountHolderDirectory holders) {
+        this.pixKeys = pixKeys;
+        this.holders = holders;
         this.transactions = transactions;
         this.splits = splits;
         this.pixCharges = pixCharges;
@@ -100,6 +134,19 @@ public class PixSplits {
         if (total == null) throw new ValidationException("Informe o total da conta");
         BigDecimal value = PixCharges.validAmount(total);
         boolean owner = includeMe == null || includeMe;
+        if (participants == null || participants.isEmpty()) throw new ValidationException("Informe quem vai dividir a conta");
+        List<UUID> debtors = new ArrayList<>();
+        List<BillSplitPolicy.Participant> people = new ArrayList<>();
+        for (BillSplitPolicy.Participant p : participants) {
+            UUID debtor = p.pixKey() == null || p.pixKey().isBlank() ? null : kageContact(accountId, p.pixKey().strip());
+            if (debtor != null && debtors.contains(debtor)) {
+                throw new ValidationException("A mesma pessoa aparece duas vezes na divisão");
+            }
+            debtors.add(debtor);
+            String name = debtor != null && (p.name() == null || p.name().isBlank()) ? firstName(debtor) : p.name();
+            people.add(new BillSplitPolicy.Participant(name, p.amount(), p.pixKey()));
+        }
+        participants = people;
         BillSplitPolicy.Split split = BillSplitPolicy.split(value, participants, owner);
         if (pixKey == null || pixKey.isBlank()) throw new ValidationException("Escolha a chave PIX que vai receber");
         String key = pixKey.strip();
@@ -111,11 +158,19 @@ public class PixSplits {
             String name = BillSplitPolicy.name(participants.get(i).name());
             PixCharges.ChargeView charge = pixCharges.create(accountId, key, split.parts().get(i), message(key, what, name),
                     true, validForDays);
-            parts.add(new Part(id, i + 1, name, split.parts().get(i), charge.id(), null));
+            parts.add(new Part(id, i + 1, name, split.parts().get(i), charge.id(), null, debtors.get(i)));
             if (i == 0) expiresAt = charge.expiresAt();
         }
         splits.insert(new Split(id, accountId, key, what, value, split.ownerAmount(), DomainTime.now(), null, null,
                 expiresAt, null), parts);
+        if (parts.stream().anyMatch(p -> p.debtorAccountId() != null)) {
+            String organizer = firstName(accountId);
+            for (Part part : parts) {
+                if (part.debtorAccountId() == null) continue;
+                events.publishSplitPartRequested(new PartRequested(id, part.position(), part.debtorAccountId(), organizer,
+                        what, part.amount(), expiresAt, false));
+            }
+        }
         return view(find(id));
     }
 
@@ -162,9 +217,20 @@ public class PixSplits {
         // o banco guarda microssegundos: a resposta mostra o mesmo horário que fica gravado
         LocalDateTime now = DomainTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         splits.markPartsReminded(splitId, open.stream().map(PartView::position).toList(), now);
+        java.util.Map<Integer, UUID> debtors = new java.util.HashMap<>();
+        splits.partsOf(splitId).stream().filter(p -> p.debtorAccountId() != null)
+                .forEach(p -> debtors.put(p.position(), p.debtorAccountId()));
+        String organizer = debtors.isEmpty() ? null : firstName(split.accountId());
+        for (PartView p : open) {
+            UUID debtor = debtors.get(p.position());
+            if (debtor != null) {
+                events.publishSplitPartRequested(new PartRequested(splitId, p.position(), debtor, organizer,
+                        split.description(), p.amount(), view.expiresAt(), true));
+            }
+        }
         List<Reminder> reminders = open.stream().map(p -> new Reminder(p.position(), p.name(), p.amount(),
                 p.pixCopyPaste(), reminderText(p.name(), split.description(), p.amount(), view.expiresAt(),
-                p.pixCopyPaste()))).toList();
+                p.pixCopyPaste()), debtors.containsKey(p.position()))).toList();
         return new RemindOutput(splitId, split.description(), now, reminders);
     }
 
@@ -226,6 +292,63 @@ public class PixSplits {
         });
     }
 
+    /**
+     * As partes que essa conta deve em divisões de outros clientes Kage, das mais recentes para as mais
+     * antigas — com o copia e cola de cada uma e como está (paga, a caminho, vencida...).
+     */
+    public List<Request> requestsOf(UUID accountId) {
+        List<Request> requests = new ArrayList<>();
+        java.util.Map<UUID, SplitView> views = new java.util.HashMap<>();
+        java.util.Map<UUID, String> organizers = new java.util.HashMap<>();
+        for (Part part : splits.findByDebtor(accountId, LIST_LIMIT)) {
+            SplitView view = views.computeIfAbsent(part.splitId(), sid -> view(find(sid)));
+            PartView mine = view.participants().stream().filter(p -> p.position() == part.position()).findFirst().orElseThrow();
+            String organizer = organizers.computeIfAbsent(view.accountId(), this::firstName);
+            requests.add(new Request(view.id(), mine.position(), organizer, view.description(), mine.amount(), mine.status(),
+                    mine.pixCopyPaste(), view.expiresAt(), mine.paidAt(), view.createdAt()));
+        }
+        return List.copyOf(requests);
+    }
+
+    /**
+     * O copia e cola da parte para quem deve pagar com um toque: a parte tem de ser dessa conta e estar em
+     * aberto.
+     */
+    public String codeToPay(UUID splitId, int position, UUID accountId) {
+        Split split = find(splitId);
+        Part part = splits.partsOf(splitId).stream()
+                .filter(p -> p.position() == position && accountId.equals(p.debtorAccountId())).findFirst()
+                .orElseThrow(() -> new NotFoundException("Parte não encontrada"));
+        if (split.cancelledAt() != null) throw new BusinessRuleException("A divisão foi cancelada");
+        PartView mine = view(split).participants().stream().filter(p -> p.position() == part.position()).findFirst()
+                .orElseThrow();
+        switch (mine.status()) {
+            case "OPEN" -> { return mine.pixCopyPaste(); }
+            case "PAID" -> throw new BusinessRuleException("Você já pagou sua parte");
+            case "PROCESSING" -> throw new BusinessRuleException("O PIX da sua parte já está a caminho");
+            case "EXPIRED" -> throw new BusinessRuleException("O código da sua parte venceu");
+            default -> throw new BusinessRuleException("A cobrança da sua parte foi cancelada");
+        }
+    }
+
+    /** A conta Kage dona da chave PIX do participante (não pode ser a de quem organizou). */
+    private UUID kageContact(UUID organizerAccountId, String key) {
+        if (pixKeys == null) throw new IllegalStateException("Chaves PIX não configuradas");
+        PixKey found = pixKeys.findByKeyValue(key).filter(k -> k.getKeyStatus() == PixKeyStatus.ACTIVE)
+                .orElseThrow(() -> new BusinessRuleException("A chave PIX " + key + " não é de um cliente Kage"));
+        if (found.getAccountId().equals(organizerAccountId)) {
+            throw new BusinessRuleException("A chave PIX " + key + " é sua: para entrar na divisão, use includeMe");
+        }
+        return found.getAccountId();
+    }
+
+    /** O primeiro nome do titular da conta ("Maria"); sem cadastro, "Um cliente Kage". */
+    private String firstName(UUID accountId) {
+        if (holders == null) return "Um cliente Kage";
+        return holders.holderOf(accountId).map(AccountHolderDirectory.Holder::name)
+                .filter(n -> n != null && !n.isBlank()).map(n -> n.strip().split("\\s+")[0]).orElse("Um cliente Kage");
+    }
+
     /** "Jantar - Ana", cortando a descrição se o código não comporta (o nome fica inteiro sempre que dá). */
     static String message(String key, String description, String name) {
         int room = Math.min(PixCharges.MAX_MESSAGE, PixBrCode.maxInfoLength(key));
@@ -253,7 +376,8 @@ public class PixSplits {
             else pending = pending.add(part.amount());
             received = received.add(charge.received());
             parts.add(new PartView(part.position(), part.name(), part.amount(), part.chargeId(), charge.pixCopyPaste(),
-                    status, done == null ? null : done.payerName(), done == null ? null : done.paidAt(), part.remindedAt()));
+                    status, done == null ? null : done.payerName(), done == null ? null : done.paidAt(), part.remindedAt(),
+                    part.debtorAccountId() != null));
         }
         boolean anyOpen = parts.stream().anyMatch(p -> p.status().equals("OPEN") || p.status().equals("PROCESSING"));
         String status = split.cancelledAt() != null ? "CANCELLED"

@@ -24,7 +24,9 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
 
     private static final RowMapper<Part> PART = (rs, n) -> new Part(rs.getObject("split_id", UUID.class),
             rs.getInt("position"), rs.getString("name"), rs.getBigDecimal("amount"), rs.getObject("charge_id", UUID.class),
-            time(rs.getTimestamp("reminded_at")));
+            time(rs.getTimestamp("reminded_at")), rs.getObject("debtor_account_id", UUID.class));
+    private static final String PART_COLUMNS = "p.split_id, p.position, p.name, p.amount, p.charge_id, p.reminded_at, "
+            + "p.debtor_account_id";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -39,8 +41,8 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
                 Timestamp.valueOf(s.createdAt()), ts(s.cancelledAt()), ts(s.completedAt()), ts(s.expiresAt()),
                 ts(s.expiryRemindedAt()));
         for (Part p : parts) {
-            jdbcTemplate.update("INSERT INTO pix_split_parts (split_id, position, name, amount, charge_id) VALUES (?, ?, ?, ?, ?)",
-                    p.splitId(), p.position(), p.name(), p.amount(), p.chargeId());
+            jdbcTemplate.update("INSERT INTO pix_split_parts (split_id, position, name, amount, charge_id, debtor_account_id) "
+                    + "VALUES (?, ?, ?, ?, ?, ?)", p.splitId(), p.position(), p.name(), p.amount(), p.chargeId(), p.debtorAccountId());
         }
     }
 
@@ -63,8 +65,14 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
 
     @Override
     public List<Part> partsOf(UUID splitId) {
-        return jdbcTemplate.query("SELECT split_id, position, name, amount, charge_id, reminded_at FROM pix_split_parts "
-                + "WHERE split_id = ? ORDER BY position", PART, splitId);
+        return jdbcTemplate.query("SELECT " + PART_COLUMNS + " FROM pix_split_parts p WHERE p.split_id = ? ORDER BY p.position",
+                PART, splitId);
+    }
+
+    @Override
+    public List<Part> findByDebtor(UUID debtorAccountId, int limit) {
+        return jdbcTemplate.query("SELECT " + PART_COLUMNS + " FROM pix_split_parts p JOIN pix_splits s ON s.id = p.split_id "
+                + "WHERE p.debtor_account_id = ? ORDER BY s.created_at DESC, s.id, p.position LIMIT ?", PART, debtorAccountId, limit);
     }
 
     @Override
