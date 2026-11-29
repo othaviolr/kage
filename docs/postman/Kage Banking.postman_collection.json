@@ -37751,6 +37751,395 @@
               }
             }
           ]
+        },
+        {
+          "name": "43.16 Cinema: 60 entre Ana e Bruno, vale 1 dia",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Cinema\",\n  \"total\": 60,\n  \"includeMe\": false,\n  \"validForDays\": 1,\n  \"participants\": [\n    {\n      \"name\": \"Ana\"\n    },\n    {\n      \"name\": \"Bruno\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const s = pm.response.json();",
+                  "pm.collectionVariables.set('spSplit3Id', s.id);",
+                  "pm.collectionVariables.set('spCinemaAnaCode', s.participants[0].pixCopyPaste);",
+                  "pm.collectionVariables.set('spCinemaBrunoCode', s.participants[1].pixCopyPaste);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.17 Ana paga a parte do cinema",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{spIdem3}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/copy-paste/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "copy-paste",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{sqAccountId}}\",\n  \"code\": \"{{spCinemaAnaCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('spIdem3', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.18 Lembrar quem não pagou: o texto pronto para o Bruno",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit3Id}}/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit3Id}}",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Só o Bruno', () => pm.expect(r.reminders.map(x => x.name)).to.eql(['Bruno']));",
+                  "pm.test('Texto com valor, validade e o código', () => { const t = r.reminders[0].text; pm.expect(t).to.match(/^Oi, Bruno! Falta a sua parte de \"Cinema\": R\\$ 30,00 \\(vale até \\d{2}\\/\\d{2}\\)\\. É só pagar com este PIX copia e cola:\\n/); pm.expect(t.endsWith(pm.collectionVariables.get('spCinemaBrunoCode'))).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.19 A divisão mostra quando o Bruno foi lembrado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit3Id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit3Id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json().participants;",
+                  "pm.test('Bruno lembrado, Ana não precisou', () => { pm.expect(p[1].lastRemindedAt).to.be.a('string'); pm.expect(p[0].lastRemindedAt).to.eql(null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.20 Lembrar na que todos pagaram -> 422",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplitId}}/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplitId}}",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Todos já pagaram sua parte'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.21 Lembrar na cancelada -> 422",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit2Id}}/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit2Id}}",
+                "reminders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('A divisão foi cancelada'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.22 Rodar os avisos de vencimento (backoffice, hoje)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/pix-splits/reminders/run",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "pix-splits",
+                "reminders",
+                "run"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Avisou ao menos o cinema', () => pm.expect(pm.response.json().reminders).to.be.at.least(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.23 Quem organizou foi avisado: vence amanhã, falta o Bruno",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{spCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{spCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'PIX_SPLIT_EXPIRING');",
+                  "pm.test('Um aviso', () => pm.expect(n.length, 'chega pelo RabbitMQ; se falhar, rode de novo').to.eql(1));",
+                  "pm.test('Texto', () => { pm.expect(n[0].title).to.eql('Divisão vence amanhã: Cinema'); pm.expect(n[0].message).to.eql('Ainda falta Bruno (R$ 30,00). Mande o lembrete pelo app antes que os códigos vençam.'); pm.expect(n[0].referenceId).to.eql(pm.collectionVariables.get('spSplit3Id')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.24 Rodar de novo",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/pix-splits/reminders/run",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "pix-splits",
+                "reminders",
+                "run"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.25 A mesma divisão não avisa duas vezes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{spCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{spCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'PIX_SPLIT_EXPIRING');",
+                  "pm.test('Continua um', () => pm.expect(n.length).to.eql(1));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

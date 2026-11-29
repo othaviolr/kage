@@ -54,6 +54,15 @@ public final class NotificationTemplates {
                 + " recebidos.");
     }
 
+    /** A divisão vence hoje ou amanhã: quem ainda não pagou e quanto falta, para quem organizou cobrar a tempo. */
+    public static Text pixSplitExpiring(String description, int daysLeft, java.util.List<String> missing, BigDecimal pending) {
+        String when = daysLeft <= 0 ? "hoje" : "amanhã";
+        String who = missing.size() == 1 ? missing.get(0)
+                : String.join(", ", missing.subList(0, missing.size() - 1)) + " e " + missing.get(missing.size() - 1);
+        return new Text("Divisão vence " + when + ": " + description, "Ainda " + (missing.size() == 1 ? "falta " : "faltam ")
+                + who + " (" + money(pending) + "). Mande o lembrete pelo app antes que os códigos vençam.");
+    }
+
     public static Text scheduledPixFailed(BigDecimal amount, LocalDate scheduledDate, String reason) {
         return new Text("Seu PIX agendado não foi realizado", "O PIX de " + money(amount) + " agendado para "
                 + scheduledDate.format(DATE) + " não foi realizado: " + reason + ". Nenhum valor saiu da sua conta.");

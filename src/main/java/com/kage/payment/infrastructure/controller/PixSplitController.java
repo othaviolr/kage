@@ -52,6 +52,13 @@ public class PixSplitController {
         return ResponseEntity.ok(pixSplits.get(splitId));
     }
 
+    /** Os textos prontos para quem organizou mandar a quem ainda não pagou (com o copia e cola de cada um). */
+    @PostMapping("/{splitId}/reminders")
+    public ResponseEntity<PixSplits.RemindOutput> remind(@PathVariable UUID splitId) {
+        accessGuard.checkAccount(pixSplits.accountOf(splitId));
+        return ResponseEntity.ok(pixSplits.remind(splitId));
+    }
+
     @DeleteMapping("/{splitId}")
     public ResponseEntity<PixSplits.SplitView> cancel(@PathVariable UUID splitId) {
         accessGuard.checkAccount(pixSplits.accountOf(splitId));

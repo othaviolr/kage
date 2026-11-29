@@ -29,6 +29,8 @@ public enum NotificationType {
     PIX_CHARGE_PAID(PIX, false),
     /** Todas as partes de uma conta dividida com PIX foram pagas. */
     PIX_SPLIT_COMPLETED(PIX, false),
+    /** Uma conta dividida vence hoje ou amanhã e ainda falta gente pagar. */
+    PIX_SPLIT_EXPIRING(PIX, false),
     PIX_REFUND_SENT(PIX, false),
     PIX_REFUND_RECEIVED(PIX, false),
     PIX_REFUND_FAILED(PIX, true),

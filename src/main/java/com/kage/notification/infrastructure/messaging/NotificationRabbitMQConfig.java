@@ -64,6 +64,7 @@ public class NotificationRabbitMQConfig {
             Map.entry("pix.automatic.charge.scheduled", PIX_EXCHANGE),
             Map.entry("pix.charge.paid", PIX_EXCHANGE),
             Map.entry("pix.split.completed", PIX_EXCHANGE),
+            Map.entry("pix.split.expiring", PIX_EXCHANGE),
             Map.entry("savings.goal.reached", SAVINGS_EXCHANGE),
             Map.entry("boleto.paid", BOLETO_EXCHANGE),
             Map.entry("boleto.payment.made", BOLETO_EXCHANGE),

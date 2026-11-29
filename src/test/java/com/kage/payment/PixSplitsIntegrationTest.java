@@ -155,6 +155,67 @@ class PixSplitsIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void lembrarQuemNaoPagou_textoProntoComOCodigo_soDasPartesEmAberto() {
+        Organizer o = organizer();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Pizza de sexta", new BigDecimal("100"), null,
+                3, List.of(p("Ana"), p("Bruno")));
+        pay(split.participants().get(0).pixCopyPaste());
+
+        PixSplits.RemindOutput out = pixSplits.remind(split.id());
+        assertThat(out.description()).isEqualTo("Pizza de sexta");
+        String until = split.expiresAt().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"));
+        String bruno = split.participants().get(1).pixCopyPaste();
+        assertThat(out.reminders()).singleElement().satisfies(r -> {
+            assertThat(r.name()).isEqualTo("Bruno");
+            assertThat(r.amount()).isEqualByComparingTo("33.33");
+            assertThat(r.pixCopyPaste()).isEqualTo(bruno);
+            assertThat(r.text()).isEqualTo("Oi, Bruno! Falta a sua parte de \"Pizza de sexta\": R$ 33,33 (vale até " + until
+                    + "). É só pagar com este PIX copia e cola:\n" + bruno);
+        });
+        PixSplits.SplitView after = pixSplits.get(split.id());
+        assertThat(after.participants().get(0).lastRemindedAt()).as("a Ana já pagou").isNull();
+        assertThat(after.participants().get(1).lastRemindedAt()).isEqualTo(out.remindedAt());
+
+        pay(bruno);
+        assertThatThrownBy(() -> pixSplits.remind(split.id())).isInstanceOf(BusinessRuleException.class)
+                .hasMessage("Todos já pagaram sua parte");
+
+        PixSplits.SplitView other = pixSplits.create(o.accountId(), o.key(), "Cinema", new BigDecimal("40"), false, null,
+                List.of(p("Caio")));
+        assertThat(pixSplits.remind(other.id()).reminders().get(0).text())
+                .startsWith("Oi, Caio! Falta a sua parte de \"Cinema\": R$ 40,00. É só pagar"); // sem validade
+        pixSplits.cancel(other.id());
+        assertThatThrownBy(() -> pixSplits.remind(other.id())).isInstanceOf(BusinessRuleException.class)
+                .hasMessage("A divisão foi cancelada");
+    }
+
+    @Test
+    void vencendoAmanha_avisaQuemOrganizou_umaVez_comQuemFalta() {
+        Organizer o = organizer();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Churrasco", new BigDecimal("300"), false, 2,
+                List.of(new BillSplitPolicy.Participant("Ana", new BigDecimal("120")), p("Bruno"), p("Caio")));
+        PixSplits.SplitView cancelled = pixSplits.create(o.accountId(), o.key(), "Cancelada", new BigDecimal("50"), false, 1,
+                List.of(p("Dani")));
+        pixSplits.cancel(cancelled.id());
+        pay(split.participants().get(0).pixCopyPaste());
+        java.time.LocalDate today = com.kage.shared.domain.DomainTime.today();
+
+        pixSplits.runExpiryReminders(today); // vence depois de amanhã: ainda não
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(o.customerId(), "PIX_SPLIT_EXPIRING")).isEmpty();
+
+        pixSplits.runExpiryReminders(today.plusDays(1)); // vence amanhã
+        awaitUntil(() -> !notifications(o.customerId(), "PIX_SPLIT_EXPIRING").isEmpty(), Duration.ofSeconds(15));
+        pixSplits.runExpiryReminders(today.plusDays(2)); // e hoje: já avisou
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(o.customerId(), "PIX_SPLIT_EXPIRING")).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Divisão vence amanhã: Churrasco");
+            assertThat(n.message()).isEqualTo("Ainda faltam Bruno e Caio (R$ 180,00). Mande o lembrete pelo app antes que "
+                    + "os códigos vençam.");
+        });
+    }
+
+    @Test
     void validacoes_naoCriamNenhumaCobranca() {
         Organizer o = organizer();
         List<BillSplitPolicy.Participant> two = List.of(p("Ana"), p("Bruno"));

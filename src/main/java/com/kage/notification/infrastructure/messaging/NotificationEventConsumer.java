@@ -266,6 +266,13 @@ public class NotificationEventConsumer {
                 NotificationTemplates.scheduledPixFailed(e.amount(), e.scheduledDate(), e.reason()), e.transactionId(), messageId);
     }
 
+    @RabbitListener(queues = "notification.pix.split.expiring.queue")
+    public void onPixSplitExpiring(InboundEvents.PixSplitExpiring e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toAccountOwner(e.accountId(), NotificationType.PIX_SPLIT_EXPIRING, NotificationTemplates.pixSplitExpiring(
+                e.description(), e.daysLeft(), e.missing() == null ? java.util.List.of() : e.missing(), e.pending()),
+                e.splitId(), messageId);
+    }
+
     @RabbitListener(queues = "notification.pix.split.completed.queue")
     public void onPixSplitCompleted(InboundEvents.PixSplitCompleted e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toAccountOwner(e.accountId(), NotificationType.PIX_SPLIT_COMPLETED,

@@ -34,7 +34,24 @@ public class PixSplits {
      * @param payerName quem pagou (o PIX concluído); nulo enquanto não pagou
      */
     public record PartView(int position, String name, BigDecimal amount, UUID chargeId, String pixCopyPaste,
-                           String status, String payerName, LocalDateTime paidAt) {}
+                           String status, String payerName, LocalDateTime paidAt, LocalDateTime lastRemindedAt) {}
+
+    /** O que mandar para quem falta pagar: o texto pronto (com o copia e cola) para colar numa conversa. */
+    public record Reminder(int position, String name, BigDecimal amount, String pixCopyPaste, String text) {}
+
+    public record RemindOutput(UUID splitId, String description, LocalDateTime remindedAt, List<Reminder> reminders) {}
+
+    /**
+     * O aviso para quem organizou: a divisão vence hoje ou amanhã e ainda falta gente.
+     *
+     * @param daysLeft 0 = vence hoje, 1 = amanhã
+     * @param missing  quem ainda não pagou, na ordem da divisão; {@code pending} é quanto falta
+     */
+    public record SplitExpiring(UUID splitId, UUID accountId, String description, LocalDateTime expiresAt, int daysLeft,
+                                List<String> missing, BigDecimal pending) {}
+
+    /** @param reminders avisos de vencimento enviados nesta rodada */
+    public record RunOutput(java.time.LocalDate date, int splitsChecked, int reminders) {}
 
     /**
      * @param ownerAmount a parte de quem organizou (não é cobrada); nula se ele não entrou na divisão
@@ -53,8 +70,16 @@ public class PixSplits {
     private final PixSplitRepository splits;
     private final PixCharges pixCharges;
     private final PixEventPublisher events;
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
 
     public PixSplits(PixSplitRepository splits, PixCharges pixCharges, PixEventPublisher events) {
+        this(splits, pixCharges, events, null);
+    }
+
+    /** @param transactions a rodada dos avisos de vencimento grava cada divisão na própria transação */
+    public PixSplits(PixSplitRepository splits, PixCharges pixCharges, PixEventPublisher events,
+                     org.springframework.transaction.support.TransactionTemplate transactions) {
+        this.transactions = transactions;
         this.splits = splits;
         this.pixCharges = pixCharges;
         this.events = events;
@@ -81,13 +106,16 @@ public class PixSplits {
 
         UUID id = UUID.randomUUID();
         List<Part> parts = new ArrayList<>();
+        LocalDateTime expiresAt = null;
         for (int i = 0; i < participants.size(); i++) {
             String name = BillSplitPolicy.name(participants.get(i).name());
             PixCharges.ChargeView charge = pixCharges.create(accountId, key, split.parts().get(i), message(key, what, name),
                     true, validForDays);
-            parts.add(new Part(id, i + 1, name, split.parts().get(i), charge.id()));
+            parts.add(new Part(id, i + 1, name, split.parts().get(i), charge.id(), null));
+            if (i == 0) expiresAt = charge.expiresAt();
         }
-        splits.insert(new Split(id, accountId, key, what, value, split.ownerAmount(), DomainTime.now(), null, null), parts);
+        splits.insert(new Split(id, accountId, key, what, value, split.ownerAmount(), DomainTime.now(), null, null,
+                expiresAt, null), parts);
         return view(find(id));
     }
 
@@ -116,6 +144,71 @@ public class PixSplits {
         }
         splits.cancel(splitId, DomainTime.now());
         return view(find(splitId));
+    }
+
+    /**
+     * Lembrar quem não pagou: para cada parte em aberto, o texto pronto para quem organizou mandar (WhatsApp,
+     * SMS...) com o valor, a validade e o copia e cola. O Kage não conhece o contato dos participantes — eles
+     * são só nomes —, então quem manda é quem organizou. Fica registrado quando cada parte foi lembrada.
+     */
+    @Transactional
+    public RemindOutput remind(UUID splitId) {
+        Split split = splits.findByIdForUpdate(splitId).orElseThrow(() -> new NotFoundException("Divisão não encontrada"));
+        if (split.cancelledAt() != null) throw new BusinessRuleException("A divisão foi cancelada");
+        SplitView view = view(split);
+        if ("COMPLETED".equals(view.status())) throw new BusinessRuleException("Todos já pagaram sua parte");
+        List<PartView> open = view.participants().stream().filter(p -> "OPEN".equals(p.status())).toList();
+        if (open.isEmpty()) throw new BusinessRuleException("Nenhuma parte em aberto para lembrar");
+        // o banco guarda microssegundos: a resposta mostra o mesmo horário que fica gravado
+        LocalDateTime now = DomainTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        splits.markPartsReminded(splitId, open.stream().map(PartView::position).toList(), now);
+        List<Reminder> reminders = open.stream().map(p -> new Reminder(p.position(), p.name(), p.amount(),
+                p.pixCopyPaste(), reminderText(p.name(), split.description(), p.amount(), view.expiresAt(),
+                p.pixCopyPaste()))).toList();
+        return new RemindOutput(splitId, split.description(), now, reminders);
+    }
+
+    static String reminderText(String name, String description, BigDecimal amount, LocalDateTime expiresAt, String code) {
+        String until = expiresAt == null ? "" : " (vale até " + expiresAt.format(DAY) + ")";
+        return "Oi, " + name + "! Falta a sua parte de \"" + description + "\": " + BillSplitPolicy.money(amount) + until
+                + ". É só pagar com este PIX copia e cola:\n" + code;
+    }
+
+    private static final java.time.format.DateTimeFormatter DAY = java.time.format.DateTimeFormatter.ofPattern("dd/MM");
+
+    /**
+     * Rodada diária (job ou backoffice): avisa quem organizou das divisões que vencem hoje ou amanhã e ainda
+     * têm parte em aberto — uma vez por divisão. Cada divisão na própria transação.
+     */
+    public RunOutput runExpiryReminders(java.time.LocalDate today) {
+        if (transactions == null) throw new IllegalStateException("Transações não configuradas");
+        List<Split> expiring = splits.findExpiringBetween(today.atStartOfDay(), today.plusDays(2).atStartOfDay());
+        int sent = 0;
+        for (Split candidate : expiring) {
+            try {
+                Boolean done = transactions.execute(tx -> remindExpiring(candidate.id(), today));
+                if (Boolean.TRUE.equals(done)) sent++;
+            } catch (RuntimeException e) {
+                logger.warn("Aviso de vencimento da divisão {} fica para a próxima rodada: {}", candidate.id(), e.getMessage());
+            }
+        }
+        return new RunOutput(today, expiring.size(), sent);
+    }
+
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(PixSplits.class);
+
+    private boolean remindExpiring(UUID splitId, java.time.LocalDate today) {
+        Split split = splits.findByIdForUpdate(splitId).orElseThrow();
+        if (split.cancelledAt() != null || split.expiresAt() == null) return false;
+        SplitView view = view(split);
+        List<PartView> open = view.participants().stream().filter(p -> "OPEN".equals(p.status())).toList();
+        if (!"OPEN".equals(view.status()) || open.isEmpty()) return false;
+        if (!splits.markExpiryReminded(splitId, DomainTime.now())) return false;
+        int daysLeft = (int) java.time.temporal.ChronoUnit.DAYS.between(today, split.expiresAt().toLocalDate());
+        events.publishSplitExpiring(new SplitExpiring(splitId, split.accountId(), split.description(), split.expiresAt(),
+                daysLeft, open.stream().map(PartView::name).toList(),
+                open.stream().map(PartView::amount).reduce(BigDecimal.ZERO, BigDecimal::add)));
+        return true;
     }
 
     /**
@@ -160,7 +253,7 @@ public class PixSplits {
             else pending = pending.add(part.amount());
             received = received.add(charge.received());
             parts.add(new PartView(part.position(), part.name(), part.amount(), part.chargeId(), charge.pixCopyPaste(),
-                    status, done == null ? null : done.payerName(), done == null ? null : done.paidAt()));
+                    status, done == null ? null : done.payerName(), done == null ? null : done.paidAt(), part.remindedAt()));
         }
         boolean anyOpen = parts.stream().anyMatch(p -> p.status().equals("OPEN") || p.status().equals("PROCESSING"));
         String status = split.cancelledAt() != null ? "CANCELLED"

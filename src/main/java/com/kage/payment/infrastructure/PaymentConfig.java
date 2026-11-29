@@ -232,8 +232,33 @@ public class PaymentConfig {
     }
 
     @Bean
-    public PixSplits pixSplits(JdbcTemplate jdbcTemplate, PixCharges pixCharges, PixEventPublisher pixEventPublisher) {
-        return new PixSplits(new JdbcPixSplitRepository(jdbcTemplate), pixCharges, pixEventPublisher);
+    public PixSplits pixSplits(JdbcTemplate jdbcTemplate, PixCharges pixCharges, PixEventPublisher pixEventPublisher,
+                               org.springframework.transaction.PlatformTransactionManager transactionManager) {
+        return new PixSplits(new JdbcPixSplitRepository(jdbcTemplate), pixCharges, pixEventPublisher,
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager));
+    }
+
+    /** Aviso de vencimento das contas divididas: todo dia às 09:00 (desligado junto com os PIX agendados). */
+    @Bean
+    @ConditionalOnProperty(name = "kage.pix.scheduler-enabled", havingValue = "true", matchIfMissing = true)
+    public PixSplitReminderScheduler pixSplitReminderScheduler(PixSplits pixSplits, Clock clock) {
+        return new PixSplitReminderScheduler(pixSplits, clock);
+    }
+
+    public static class PixSplitReminderScheduler {
+        private final PixSplits pixSplits;
+        private final Clock clock;
+
+        PixSplitReminderScheduler(PixSplits pixSplits, Clock clock) {
+            this.pixSplits = pixSplits;
+            this.clock = clock;
+        }
+
+        @org.springframework.scheduling.annotation.Scheduled(cron = "${kage.pix.splits-cron:0 0 9 * * *}",
+                zone = "${kage.pix.zone:America/Sao_Paulo}")
+        public void run() {
+            pixSplits.runExpiryReminders(java.time.LocalDate.now(clock));
+        }
     }
 
     @Bean

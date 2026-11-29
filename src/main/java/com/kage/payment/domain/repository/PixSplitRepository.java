@@ -9,11 +9,17 @@ import java.util.UUID;
 /** Contas divididas com PIX: cada parte é uma cobrança PIX ({@link PixChargeRepository}). */
 public interface PixSplitRepository {
 
-    /** @param ownerAmount a parte de quem organizou; nula se ele não entrou na divisão */
+    /**
+     * @param ownerAmount      a parte de quem organizou; nula se ele não entrou na divisão
+     * @param expiresAt        a validade das partes; nula = sem validade
+     * @param expiryRemindedAt quando quem organizou foi avisado de que a divisão ia vencer
+     */
     record Split(UUID id, UUID accountId, String pixKey, String description, BigDecimal total, BigDecimal ownerAmount,
-                 LocalDateTime createdAt, LocalDateTime cancelledAt, LocalDateTime completedAt) {}
+                 LocalDateTime createdAt, LocalDateTime cancelledAt, LocalDateTime completedAt, LocalDateTime expiresAt,
+                 LocalDateTime expiryRemindedAt) {}
 
-    record Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId) {}
+    /** @param remindedAt a última vez que quem organizou pediu o lembrete desta parte */
+    record Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt) {}
 
     void insert(Split split, List<Part> parts);
 
@@ -35,4 +41,12 @@ public interface PixSplitRepository {
 
     /** @return false se já estava marcada (o aviso já saiu) */
     boolean markCompleted(UUID id, LocalDateTime at);
+
+    void markPartsReminded(UUID splitId, List<Integer> positions, LocalDateTime at);
+
+    /** Abertas (nem canceladas nem quitadas), sem o aviso de vencimento, vencendo em [{@code from}, {@code to}). */
+    List<Split> findExpiringBetween(LocalDateTime from, LocalDateTime to);
+
+    /** @return false se o aviso de vencimento já tinha saído */
+    boolean markExpiryReminded(UUID id, LocalDateTime at);
 }
