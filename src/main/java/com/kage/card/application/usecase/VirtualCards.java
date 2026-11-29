@@ -266,6 +266,24 @@ public class VirtualCards {
         return pauses == null ? List.of() : pauses.findByCardId(cardId);
     }
 
+    /**
+     * Um virtual exclusivo de estabelecimento, vivo ou não.
+     *
+     * @param deletedOn o dia em que foi apagado; nulo se não foi
+     */
+    public record MerchantCard(UUID virtualCardId, String merchantKey, LocalDate createdOn, LocalDate deletedOn) {}
+
+    /** Todos os virtuais exclusivos que o cartão já teve (para a economia das assinaturas). */
+    public List<MerchantCard> merchantCardsOf(UUID cardId) {
+        if (merchants == null) return List.of();
+        Map<UUID, VirtualCardMerchantRepository.Merchant> locked = merchants.findByCardId(cardId);
+        return virtualCardRepository.findByCardId(cardId).stream()
+                .filter(v -> locked.containsKey(v.id()))
+                .map(v -> new MerchantCard(v.id(), locked.get(v.id()).merchantKey(), v.createdAt().toLocalDate(),
+                        v.deletedAt() == null ? null : v.deletedAt().toLocalDate()))
+                .toList();
+    }
+
     private void closePause(UUID virtualCardId) {
         if (pauses == null) return;
         pauses.findOpen(virtualCardId).ifPresent(p -> pauses.end(p.id(), DomainTime.today()));

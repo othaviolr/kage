@@ -10,6 +10,7 @@ import com.kage.card.domain.repository.InvoiceRepository;
 import com.kage.card.domain.repository.SubscriptionDismissalRepository;
 import com.kage.card.domain.service.InternationalPurchasePolicy;
 import com.kage.card.domain.service.SubscriptionPolicy;
+import com.kage.card.domain.service.SubscriptionSavingsPolicy;
 import com.kage.card.domain.valueobject.InvoiceItem;
 import com.kage.shared.domain.DomainTime;
 import com.kage.shared.domain.exception.BusinessRuleException;
@@ -301,6 +302,140 @@ public class CardSubscriptions {
         }
         if (!due.isEmpty()) logger.info("Pausas de assinatura terminadas em {}: {} ({} voltaram)", today, due.size(), resumed);
         return new PauseRunOutput(today, due.size(), resumed);
+    }
+
+    /**
+     * Uma cobrança que não veio porque a assinatura estava pausada ou cancelada.
+     *
+     * @param reason   PAUSED ou CANCELLED
+     * @param upcoming ainda não chegou o dia (pausa em andamento): é o que vai economizar
+     */
+    public record SavedCharge(LocalDate date, BigDecimal amount, String reason, boolean upcoming) {}
+
+    /**
+     * @param saved          o que deixou de pagar no ano (cobranças que já deviam ter vindo)
+     * @param upcoming       o que ainda vai deixar de pagar no ano com a pausa em andamento
+     * @param skippedCharges quantas cobranças já deixaram de vir no ano
+     */
+    public record SavingsItem(UUID subscriptionId, String name, String status, BigDecimal saved, BigDecimal upcoming,
+                              int skippedCharges, List<SavedCharge> charges) {}
+
+    /**
+     * Quanto o cliente economizou com as assinaturas no ano, pausando e cancelando pelo virtual exclusivo
+     * ({@link SubscriptionSavingsPolicy}).
+     *
+     * @param savedAllTime o que já economizou em todos os anos
+     * @param message      a frase pronta para a tela
+     */
+    public record Savings(UUID cardId, int year, BigDecimal saved, BigDecimal savedByPausing,
+                          BigDecimal savedByCancelling, BigDecimal upcoming, BigDecimal savedAllTime, String message,
+                          List<SavingsItem> subscriptions) {}
+
+    /**
+     * Economia das assinaturas no ano ({@code year} nulo = o ano de hoje): cada cobrança que não veio porque
+     * a assinatura estava pausada ou com o virtual exclusivo apagado, pelo valor da última cobrança antes
+     * disso. As mais economizadas primeiro; dispensadas ("não é assinatura") ficam de fora.
+     */
+    public Savings savings(UUID cardId, Integer year) {
+        requireCard(cardId);
+        LocalDate today = DomainTime.today();
+        int y = year == null ? today.getYear() : year;
+        if (y < 2000 || y > today.getYear() + 1) throw new ValidationException("Ano inválido: " + y);
+        Map<String, List<SubscriptionSavingsPolicy.Block>> blocks = savingsBlocks(cardId);
+        Map<UUID, UUID> paidWith = paidWith(cardId);
+        List<SubscriptionPolicy.Charge> all = charges(cardId);
+        Set<String> dismissed = dismissals.findByCardId(cardId);
+        Map<String, String> names = dismissals.namesOf(cardId);
+        BigDecimal pausing = BigDecimal.ZERO;
+        BigDecimal cancelling = BigDecimal.ZERO;
+        BigDecimal upcoming = BigDecimal.ZERO;
+        BigDecimal allTime = BigDecimal.ZERO;
+        List<SavingsItem> items = new ArrayList<>();
+        for (SubscriptionPolicy.Detected d : detectAll(cardId)) {
+            if (dismissed.contains(d.key()) || !blocks.containsKey(d.key())) continue;
+            List<SubscriptionPolicy.Charge> sameMerchant = all.stream()
+                    .filter(c -> d.key().equals(SubscriptionPolicy.merchantKey(c.description()))).toList();
+            List<SubscriptionSavingsPolicy.Skipped> skipped = SubscriptionSavingsPolicy.skipped(sameMerchant,
+                    blocks.get(d.key()), paidWith, today);
+            BigDecimal saved = BigDecimal.ZERO;
+            BigDecimal coming = BigDecimal.ZERO;
+            int count = 0;
+            List<SavedCharge> charges = new ArrayList<>();
+            for (SubscriptionSavingsPolicy.Skipped s : skipped) {
+                if (!s.upcoming()) allTime = allTime.add(s.amount());
+                if (s.date().getYear() != y) continue;
+                charges.add(new SavedCharge(s.date(), s.amount(), s.reason().name(), s.upcoming()));
+                if (s.upcoming()) {
+                    coming = coming.add(s.amount());
+                } else {
+                    saved = saved.add(s.amount());
+                    count++;
+                    if (s.reason() == SubscriptionSavingsPolicy.Reason.PAUSED) pausing = pausing.add(s.amount());
+                    else cancelling = cancelling.add(s.amount());
+                }
+            }
+            if (charges.isEmpty()) continue;
+            upcoming = upcoming.add(coming);
+            Item item = item(cardId, d, today, false, names.get(d.key()));
+            items.add(new SavingsItem(item.id(), item.name(), item.status(), saved, coming, count, List.copyOf(charges)));
+        }
+        items.sort(Comparator.comparing(SavingsItem::saved, Comparator.reverseOrder())
+                .thenComparing(SavingsItem::upcoming, Comparator.reverseOrder()).thenComparing(SavingsItem::name));
+        BigDecimal saved = pausing.add(cancelling);
+        return new Savings(cardId, y, saved, pausing, cancelling, upcoming, allTime,
+                savingsMessage(y, pausing, cancelling, upcoming), List.copyOf(items));
+    }
+
+    static String savingsMessage(int year, BigDecimal pausing, BigDecimal cancelling, BigDecimal upcoming) {
+        BigDecimal saved = pausing.add(cancelling);
+        boolean coming = upcoming.signum() > 0;
+        if (saved.signum() == 0) {
+            return coming ? "Com as pausas em andamento, você vai economizar " + money(upcoming) + " em " + year + "."
+                    : "Nenhuma economia com assinaturas em " + year
+                    + ": pause ou cancele uma pelo cartão virtual exclusivo dela.";
+        }
+        String how = pausing.signum() > 0 && cancelling.signum() > 0 ? "pausando e cancelando"
+                : pausing.signum() > 0 ? "pausando" : "cancelando";
+        return "Você economizou " + money(saved) + " em " + year + " " + how + " assinaturas."
+                + (coming ? " Com as pausas em andamento, mais " + money(upcoming) + "." : "");
+    }
+
+    private static String money(BigDecimal amount) {
+        return java.text.NumberFormat.getCurrencyInstance(java.util.Locale.forLanguageTag("pt-BR"))
+                .format(amount).replace(' ', ' ');
+    }
+
+    /** As pausas e os cancelamentos (virtual exclusivo apagado) de cada estabelecimento. */
+    private Map<String, List<SubscriptionSavingsPolicy.Block>> savingsBlocks(UUID cardId) {
+        if (virtualCards == null) return Map.of();
+        Map<String, List<SubscriptionSavingsPolicy.Block>> blocks = new java.util.HashMap<>();
+        for (var p : virtualCards.pausesOf(cardId)) {
+            blocks.computeIfAbsent(p.merchantKey(), k -> new ArrayList<>()).add(new SubscriptionSavingsPolicy.Block(
+                    SubscriptionSavingsPolicy.Reason.PAUSED, p.pausedOn(), p.end(), p.virtualCardId()));
+        }
+        List<VirtualCards.MerchantCard> cards = virtualCards.merchantCardsOf(cardId);
+        for (VirtualCards.MerchantCard c : cards) {
+            if (c.deletedOn() == null) continue;
+            // cancelada até criar outro virtual exclusivo do mesmo estabelecimento
+            LocalDate until = cards.stream()
+                    .filter(o -> o.merchantKey().equals(c.merchantKey()) && !o.virtualCardId().equals(c.virtualCardId())
+                            && !o.createdOn().isBefore(c.deletedOn()))
+                    .map(VirtualCards.MerchantCard::createdOn).min(Comparator.naturalOrder()).orElse(null);
+            blocks.computeIfAbsent(c.merchantKey(), k -> new ArrayList<>()).add(new SubscriptionSavingsPolicy.Block(
+                    SubscriptionSavingsPolicy.Reason.CANCELLED, c.deletedOn(), until, c.virtualCardId()));
+        }
+        return blocks;
+    }
+
+    /** Em que virtual cada compra foi feita (as do físico não entram). */
+    private Map<UUID, UUID> paidWith(UUID cardId) {
+        Map<UUID, UUID> paid = new java.util.HashMap<>();
+        for (Invoice invoice : invoiceRepository.findByCardId(cardId)) {
+            for (InvoiceItem item : invoice.getItems()) {
+                if (item.isPurchase() && item.virtualCardId() != null) paid.put(item.purchaseId(), item.virtualCardId());
+            }
+        }
+        return paid;
     }
 
     private void requireVirtualCards() {

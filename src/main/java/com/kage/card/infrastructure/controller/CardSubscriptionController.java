@@ -38,6 +38,14 @@ public class CardSubscriptionController {
         return ResponseEntity.ok(cardSubscriptions.list(id));
     }
 
+    /** Quanto deixou de pagar no ano pausando e cancelando assinaturas ({@code year} vazio = o ano de hoje). */
+    @GetMapping("/savings")
+    public ResponseEntity<CardSubscriptions.Savings> savings(@PathVariable UUID id,
+                                                            @org.springframework.web.bind.annotation.RequestParam(required = false) Integer year) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.ok(cardSubscriptions.savings(id, year));
+    }
+
     @GetMapping("/{subscriptionId}")
     public ResponseEntity<CardSubscriptions.Item> get(@PathVariable UUID id, @PathVariable UUID subscriptionId) {
         accessGuard.checkCard(id);
