@@ -148,6 +148,114 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void pausar_recusaAsCobrancasAteODia_voltaSozinha_eNaoQuebraAAssinatura() {
+        Setup s = card();
+        String resumedType = "CARD_SUBSCRIPTION_RESUMED";
+        String upcoming = "CARD_SUBSCRIPTION_UPCOMING";
+        String summary = "CARD_SUBSCRIPTION_SUMMARY";
+        buy(s.cardId(), "Netflix", "39.90", d(1, 15));
+        buy(s.cardId(), "Netflix", "39.90", d(2, 15)); // próxima: 15/03
+        UUID netflix = named(s.cardId(), "Netflix").id();
+
+        today(d(2, 20));
+        assertThatThrownBy(() -> cardSubscriptions.pause(s.cardId(), netflix, d(4, 10)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessage("Crie o cartão virtual exclusivo da assinatura para poder pausar");
+        VirtualCards.Details virtual = cardSubscriptions.createVirtualCard(s.cardId(), netflix);
+        assertThatThrownBy(() -> cardSubscriptions.pause(s.cardId(), netflix, null))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class)
+                .hasMessage("Informe quando a assinatura volta (resumeOn)");
+        assertThatThrownBy(() -> cardSubscriptions.pause(s.cardId(), netflix, d(2, 20)))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class)
+                .hasMessage("A assinatura tem de voltar depois de hoje");
+        assertThatThrownBy(() -> cardSubscriptions.pause(s.cardId(), netflix, d(2, 20).plusDays(181)))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class)
+                .hasMessage("Pausa de no máximo 180 dias");
+
+        CardSubscriptions.Item paused = cardSubscriptions.pause(s.cardId(), netflix, d(4, 1));
+        assertThat(paused.status()).isEqualTo("PAUSED");
+        assertThat(paused.resumesOn()).isEqualTo(d(4, 1));
+        assertThat(paused.virtualCard().status()).isEqualTo("BLOCKED");
+        assertThat(paused.virtualCard().resumesOn()).isEqualTo(d(4, 1));
+        assertThat(paused.nextChargeDate()).isEqualTo(d(4, 15)); // a de 15/03 cai na pausa
+        // pausar de novo troca a data
+        paused = cardSubscriptions.pause(s.cardId(), netflix, d(4, 10));
+        assertThat(paused.resumesOn()).isEqualTo(d(4, 10));
+        // pausada não entra no custo do mês
+        CardSubscriptions.Output list = cardSubscriptions.list(s.cardId());
+        assertThat(list.activeCount()).isZero();
+        assertThat(list.monthlyTotal()).isEqualByComparingTo("0");
+
+        today(d(3, 11));
+        closeInvoice.execute(new CloseInvoice.Input(s.cardId(), "2035-03")); // a de 15/02 cobrou nela
+        await(s.customerId(), summary, 1);
+
+        // não lembra da cobrança de 15/03: ela vai ser recusada
+        cardSubscriptions.runReminders(d(3, 13));
+        // e ela é recusada, dizendo até quando
+        assertThatThrownBy(() -> buyWithVirtual(s.cardId(), "Netflix", "39.90", d(3, 15), virtual.number()))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Assinatura de Netflix pausada: volta em 10/04/2035");
+        buy(s.cardId(), "Mercado", "300.00", d(3, 20)); // a fatura de abril só com o mercado
+
+        today(d(4, 9));
+        cardSubscriptions.runPauseEnds(d(4, 9)); // ainda não
+        assertThat(cardSubscriptions.get(s.cardId(), netflix).status()).isEqualTo("PAUSED");
+
+        today(d(4, 10));
+        assertThat(cardSubscriptions.runPauseEnds(d(4, 10)).resumed()).isPositive();
+        await(s.customerId(), resumedType, 1);
+        assertThat(notifications(s.customerId(), resumedType)).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Assinatura retomada: Netflix");
+            assertThat(n.message()).isEqualTo("A pausa acabou e o cartão virtual voltou a aceitar as cobranças de Netflix. "
+                    + "Se ainda não quer, pause de novo pelo app.");
+            assertThat(n.referenceId()).isEqualTo(netflix);
+        });
+        CardSubscriptions.Item back = cardSubscriptions.get(s.cardId(), netflix);
+        assertThat(back.status()).isEqualTo("ACTIVE"); // 54 dias sem cobrar, mas 49 foram pausados
+        assertThat(back.resumesOn()).isNull();
+        assertThat(back.virtualCard().status()).isEqualTo("ACTIVE");
+        assertThat(back.nextChargeDate()).isEqualTo(d(4, 15));
+
+        // a fatura de abril ficou sem a Netflix, mas ela estava pausada: não "sumiu"
+        today(d(4, 11));
+        closeInvoice.execute(new CloseInvoice.Input(s.cardId(), "2035-04"));
+        cardSubscriptions.runPauseEnds(d(4, 11)); // a mesma pausa não volta duas vezes
+        // depois da pausa, o lembrete volta
+        cardSubscriptions.runReminders(d(4, 12));
+        await(s.customerId(), upcoming, 1);
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(s.customerId(), upcoming)).singleElement()
+                .satisfies(n -> assertThat(n.title()).isEqualTo("Netflix cobra em 3 dias"));
+        assertThat(notifications(s.customerId(), summary)).hasSize(1);
+        assertThat(notifications(s.customerId(), resumedType)).hasSize(1);
+
+        // a cobrança de abril passa e continua a mesma assinatura (o mês pulado não quebrou a sequência)
+        buyWithVirtual(s.cardId(), "Netflix", "39.90", d(4, 15), virtual.number());
+        assertThat(cardSubscriptions.get(s.cardId(), netflix)).satisfies(sub -> {
+            assertThat(sub.charges()).hasSize(3);
+            assertThat(sub.status()).isEqualTo("ACTIVE");
+            assertThat(sub.nextChargeDate()).isEqualTo(d(5, 15));
+        });
+
+        // desistir da pausa: volta na hora
+        today(d(4, 20));
+        cardSubscriptions.pause(s.cardId(), netflix, d(6, 1));
+        CardSubscriptions.Item resumed = cardSubscriptions.resume(s.cardId(), netflix);
+        assertThat(resumed.status()).isEqualTo("ACTIVE");
+        assertThat(resumed.resumesOn()).isNull();
+        assertThat(resumed.virtualCard().status()).isEqualTo("ACTIVE");
+        assertThatThrownBy(() -> cardSubscriptions.resume(s.cardId(), netflix))
+                .isInstanceOf(NotFoundException.class).hasMessage("A assinatura não está pausada");
+
+        // desbloquear o virtual na mão também acaba com a pausa
+        cardSubscriptions.pause(s.cardId(), netflix, d(6, 1));
+        assertThat(virtualCards.unblock(s.cardId(), virtual.virtualCardId()).resumesOn()).isNull();
+        assertThat(cardSubscriptions.get(s.cardId(), netflix).status()).isEqualTo("ACTIVE");
+        sleep(Duration.ofMillis(300));
+        assertThat(notifications(s.customerId(), resumedType)).hasSize(1); // só a volta automática avisa
+    }
+
+    @Test
     void faturaFechou_resumoDasAssinaturas_quantoMudouEQuaisNaoVieram() {
         Setup s = card(); // fecha dia 10: a fatura de fevereiro vai de 11/01 a 10/02
         String summary = "CARD_SUBSCRIPTION_SUMMARY";

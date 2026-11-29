@@ -230,7 +230,10 @@ public class CardConfig {
         return new SubscriptionReminderScheduler(cardSubscriptions, clock);
     }
 
-    /** Lembrete das assinaturas: uma vez por dia, de manhã (padrão: 10:00 de Brasília). */
+    /**
+     * Lembrete das assinaturas: uma vez por dia, de manhã (padrão: 10:00 de Brasília). Antes, termina as
+     * pausas do dia — a assinatura que voltou hoje pode ter o lembrete da cobrança que vem aí.
+     */
     public static class SubscriptionReminderScheduler {
         private final CardSubscriptions cardSubscriptions;
         private final Clock clock;
@@ -243,7 +246,9 @@ public class CardConfig {
         @org.springframework.scheduling.annotation.Scheduled(cron = "${kage.subscriptions.cron:0 0 10 * * *}",
                 zone = "${kage.subscriptions.zone:America/Sao_Paulo}")
         public void run() {
-            cardSubscriptions.runReminders(java.time.LocalDate.now(clock));
+            java.time.LocalDate today = java.time.LocalDate.now(clock);
+            cardSubscriptions.runPauseEnds(today);
+            cardSubscriptions.runReminders(today);
         }
     }
 
@@ -335,7 +340,8 @@ public class CardConfig {
     public VirtualCards virtualCards(CardRepository cardRepository, VirtualCardRepository virtualCardRepository,
                                      CardNumberService cardNumberService, JdbcTemplate jdbcTemplate) {
         return new VirtualCards(cardRepository, virtualCardRepository, cardNumberService,
-                new JdbcVirtualCardMerchantRepository(jdbcTemplate));
+                new JdbcVirtualCardMerchantRepository(jdbcTemplate),
+                new com.kage.card.infrastructure.persistence.JdbcSubscriptionPauseRepository(jdbcTemplate));
     }
 
     @Bean

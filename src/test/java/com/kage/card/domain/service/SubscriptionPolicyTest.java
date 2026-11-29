@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -145,5 +146,34 @@ class SubscriptionPolicyTest {
         assertThat(detected).extracting(SubscriptionPolicy.Detected::key).containsExactly("DISNEY PLUS", "GLOBOPLAY");
         assertThat(detected.get(0).latestChange()).hasValueSatisfying(c ->
                 assertThat(c.percent()).isEqualByComparingTo("-22.8"));
+    }
+
+    @Test
+    void mesPausado_naoQuebraASequencia_eAProximaPulaAPausa() {
+        var charges = List.of(brl("Netflix", "39.90", d(1, 15)), brl("Netflix", "39.90", d(2, 15)),
+                brl("Netflix", "39.90", d(4, 15)));
+        // sem a pausa, os 59 dias quebram a sequência e abril sozinho não é assinatura
+        assertThat(SubscriptionPolicy.detect(charges)).isEmpty();
+        var paused = Map.of("NETFLIX", List.of(new SubscriptionPolicy.Paused(d(2, 20), d(4, 10))));
+        assertThat(SubscriptionPolicy.detect(charges, paused)).singleElement().satisfies(s -> {
+            assertThat(s.charges()).hasSize(3);
+            assertThat(s.nextChargeDate()).isEqualTo(d(5, 15));
+            assertThat(s.pausedBetween(d(2, 15), d(4, 16))).isTrue();
+            assertThat(s.pausedBetween(d(4, 15), d(5, 16))).isFalse();
+        });
+    }
+
+    @Test
+    void pausaEmAndamento_naoPareceCancelada_eAProximaVemDepoisDela() {
+        var paused = Map.of("NETFLIX", List.of(new SubscriptionPolicy.Paused(d(2, 20), d(5, 1))));
+        var s = SubscriptionPolicy.detect(List.of(brl("Netflix", "39.90", d(1, 15)), brl("Netflix", "39.90", d(2, 15))),
+                paused).get(0);
+        assertThat(s.nextChargeDate()).isEqualTo(d(5, 15)); // 15/03 e 15/04 caem na pausa
+        assertThat(s.pausedOn(d(4, 30))).isTrue();
+        assertThat(s.pausedOn(d(5, 1))).isFalse(); // volta nesse dia
+        assertThat(s.activeOn(d(4, 30))).isTrue();
+        // os 40 dias contam sem os 70 pausados: 15/02 + 110 = 05/06
+        assertThat(s.activeOn(d(6, 5))).isTrue();
+        assertThat(s.activeOn(d(6, 6))).isFalse();
     }
 }
