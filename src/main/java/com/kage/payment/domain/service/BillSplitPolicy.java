@@ -24,8 +24,15 @@ public final class BillSplitPolicy {
     public static final int MAX_NAME = 40;
     private static final BigDecimal CENT = new BigDecimal("0.01");
 
-    /** @param amount nulo = parte igual do que sobra */
-    public record Participant(String name, BigDecimal amount) {}
+    /**
+     * @param amount nulo = parte igual do que sobra
+     * @param pixKey chave PIX de um cliente Kage (ele recebe o pedido no app); nula = só o nome
+     */
+    public record Participant(String name, BigDecimal amount, String pixKey) {
+        public Participant(String name, BigDecimal amount) {
+            this(name, amount, null);
+        }
+    }
 
     /** @param ownerAmount a parte de quem organizou; nula se ele não entra na divisão */
     public record Split(BigDecimal ownerAmount, List<BigDecimal> parts) {}

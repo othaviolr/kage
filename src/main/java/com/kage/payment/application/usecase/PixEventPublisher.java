@@ -19,6 +19,9 @@ public interface PixEventPublisher {
     /** Uma conta dividida vence hoje ou amanhã e ainda falta gente pagar (aviso a quem organizou). */
     void publishSplitExpiring(PixSplits.SplitExpiring expiring);
 
+    /** O pedido (ou o lembrete) da parte a quem deve, cliente Kage. Chamar dentro da transação da divisão. */
+    void publishSplitPartRequested(PixSplits.PartRequested requested);
+
     /** Pede ao Account que devolva o valor do estorno de quem recebeu o PIX original para quem pagou. */
     void publishRefundApproved(PixRefund refund, PixTransaction originalTransaction);
 

@@ -31,6 +31,10 @@ public enum NotificationType {
     PIX_SPLIT_COMPLETED(PIX, false),
     /** Uma conta dividida vence hoje ou amanhã e ainda falta gente pagar. */
     PIX_SPLIT_EXPIRING(PIX, false),
+    /** Um cliente Kage dividiu uma conta com você: sua parte, para pagar pelo app. */
+    PIX_SPLIT_REQUESTED(PIX, false),
+    /** Quem organizou lembrou da sua parte que ainda não foi paga. */
+    PIX_SPLIT_REMINDER(PIX, false),
     PIX_REFUND_SENT(PIX, false),
     PIX_REFUND_RECEIVED(PIX, false),
     PIX_REFUND_FAILED(PIX, true),

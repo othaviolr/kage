@@ -279,6 +279,18 @@ public class NotificationEventConsumer {
                 e.splitId(), messageId);
     }
 
+    @RabbitListener(queues = "notification.pix.split.requested.queue")
+    public void onPixSplitRequested(InboundEvents.PixSplitPartRequested e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toAccountOwner(e.debtorAccountId(), NotificationType.PIX_SPLIT_REQUESTED, NotificationTemplates.pixSplitRequested(
+                e.organizerName(), e.description(), e.amount(), e.expiresAt()), e.splitId(), messageId);
+    }
+
+    @RabbitListener(queues = "notification.pix.split.reminded.queue")
+    public void onPixSplitReminded(InboundEvents.PixSplitPartRequested e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toAccountOwner(e.debtorAccountId(), NotificationType.PIX_SPLIT_REMINDER, NotificationTemplates.pixSplitReminder(
+                e.organizerName(), e.description(), e.amount(), e.expiresAt()), e.splitId(), messageId);
+    }
+
     @RabbitListener(queues = "notification.pix.split.completed.queue")
     public void onPixSplitCompleted(InboundEvents.PixSplitCompleted e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toAccountOwner(e.accountId(), NotificationType.PIX_SPLIT_COMPLETED,

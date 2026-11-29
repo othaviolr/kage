@@ -63,6 +63,22 @@ public final class NotificationTemplates {
                 + who + " (" + money(pending) + "). Mande o lembrete pelo app antes que os códigos vençam.");
     }
 
+    /** Um cliente Kage dividiu uma conta com quem recebe: a parte dele, para pagar pelo app. */
+    public static Text pixSplitRequested(String organizer, String description, BigDecimal amount, java.time.LocalDateTime expiresAt) {
+        return new Text(organizer + " dividiu \"" + description + "\" com você", "Sua parte é " + money(amount)
+                + splitUntil(expiresAt) + ". Pague pelo app, em Divisões.");
+    }
+
+    /** Quem organizou lembrou da parte que falta. */
+    public static Text pixSplitReminder(String organizer, String description, BigDecimal amount, java.time.LocalDateTime expiresAt) {
+        return new Text("Lembrete de " + organizer + ": \"" + description + "\"", "Falta a sua parte, de " + money(amount)
+                + splitUntil(expiresAt) + ". Pague pelo app, em Divisões.");
+    }
+
+    private static String splitUntil(java.time.LocalDateTime expiresAt) {
+        return expiresAt == null ? "" : " (vale até " + expiresAt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM")) + ")";
+    }
+
     public static Text scheduledPixFailed(BigDecimal amount, LocalDate scheduledDate, String reason) {
         return new Text("Seu PIX agendado não foi realizado", "O PIX de " + money(amount) + " agendado para "
                 + scheduledDate.format(DATE) + " não foi realizado: " + reason + ". Nenhum valor saiu da sua conta.");

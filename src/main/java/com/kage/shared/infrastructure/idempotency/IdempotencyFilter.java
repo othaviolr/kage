@@ -58,6 +58,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     static final List<PathPattern> PROTECTED = List.of(
             "/api/pix/send", "/api/pix/copy-paste/pay", "/api/pix/scheduled", "/api/pix/recurring", "/api/pix/automatic/authorizations",
             "/api/pix/automatic/authorizations/*/charges", "/api/pix/automatic/charges/*/retry", "/api/pix/refunds",
+            "/api/pix/splits/*/parts/*/pay",
             "/api/accounts/*/withdraw", "/api/accounts/*/deposit",
             "/api/cards/*/purchases", "/api/cards/*/invoices/*/pay", "/api/cards/*/invoices/*/installment-plan",
             "/api/cards/*/installment-plans/*/anticipation",
