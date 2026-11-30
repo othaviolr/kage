@@ -334,6 +334,25 @@ public final class NotificationTemplates {
                 + "estabelecimento antes.");
     }
 
+    /**
+     * Uma assinatura nova ou um reajuste fez o total mensal passar do teto (ou subir, já acima dele): o
+     * quanto subiu, o total e quanto passou.
+     */
+    public static Text subscriptionCapExceeded(String name, boolean newSubscription, BigDecimal increase,
+                                               BigDecimal monthlyTotal, BigDecimal cap) {
+        String cause = newSubscription ? "a nova assinatura " + name + " (" + money(increase) + " por mês)"
+                : "o reajuste de " + name + " (+" + money(increase) + " por mês)";
+        BigDecimal over = monthlyTotal.subtract(cap);
+        boolean crossed = monthlyTotal.subtract(increase).compareTo(cap) <= 0;
+        String total = crossed
+                ? "suas assinaturas passaram do teto de " + money(cap) + ": somam " + money(monthlyTotal) + " por mês, "
+                        + money(over) + " acima."
+                : "suas assinaturas continuam acima do teto de " + money(cap) + ": somam " + money(monthlyTotal)
+                        + " por mês, " + money(over) + " acima.";
+        return new Text("Assinaturas acima do teto", "Com " + cause + ", " + total
+                + " Veja no app quais dá para pausar ou cancelar.");
+    }
+
     /** A pausa da assinatura acabou: o virtual exclusivo voltou a aceitar as cobranças. */
     public static Text subscriptionResumed(String name) {
         return new Text("Assinatura retomada: " + name, "A pausa acabou e o cartão virtual voltou a aceitar as cobranças de "

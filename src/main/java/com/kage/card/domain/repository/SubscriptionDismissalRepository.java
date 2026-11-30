@@ -31,4 +31,13 @@ public interface SubscriptionDismissalRepository {
 
     /** @return false se o lembrete dessa cobrança (estabelecimento e data esperada) já saiu */
     boolean markReminded(UUID cardId, String merchantKey, java.time.LocalDate chargeDate, LocalDateTime at);
+
+    /** Teto do total mensal das assinaturas; vazio = sem teto. */
+    java.util.Optional<java.math.BigDecimal> capOf(UUID cardId);
+
+    /** Cria ou troca o teto. */
+    void saveCap(UUID cardId, java.math.BigDecimal amount, LocalDateTime at);
+
+    /** @return false se não tinha teto */
+    boolean deleteCap(UUID cardId);
 }

@@ -137,6 +137,14 @@ public class OutboxCardEventPublisher implements CardEventPublisher {
     }
 
     @Override
+    public void publishSubscriptionCapExceeded(UUID cardId, UUID subscriptionId, String name, boolean newSubscription,
+                                               java.math.BigDecimal increase, java.math.BigDecimal monthlyTotal,
+                                               java.math.BigDecimal cap) {
+        outbox.publish(CardEvents.EXCHANGE, CardEvents.SUBSCRIPTION_CAP_EXCEEDED, new CardEvents.SubscriptionCapExceededEvent(
+                cardId, subscriptionId, name, newSubscription, increase, monthlyTotal, cap, DomainTime.instant()));
+    }
+
+    @Override
     public void publishSubscriptionSummary(com.kage.card.application.usecase.CardSubscriptions.Summary s) {
         outbox.publish(CardEvents.EXCHANGE, CardEvents.SUBSCRIPTION_SUMMARY, new CardEvents.SubscriptionSummaryEvent(
                 s.cardId(), s.referenceMonth(), s.count(), s.total(), s.annualCost(),

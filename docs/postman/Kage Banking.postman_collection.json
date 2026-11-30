@@ -37588,6 +37588,478 @@
               ]
             }
           }
+        },
+        {
+          "name": "42.77 Teto das assinaturas: ainda sem -> 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/cap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "cap"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Sem teto para as assinaturas'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.78 Teto zero -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/cap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "cap"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Teto deve ser maior que zero'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.79 Teto acima de R$ 100 mil -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/cap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "cap"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 100000.01\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Teto de até R$ 100.000,00 por mês'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.80 Total de agora (a lista ainda sem teto)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const out = pm.response.json();",
+                  "pm.test('Sem teto', () => pm.expect(out.cap).to.eql(null));",
+                  "pm.collectionVariables.set('asMonthlyTotal', out.monthlyTotal);",
+                  "pm.collectionVariables.set('asCapAmount', Math.round((out.monthlyTotal + 50) * 100) / 100);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.81 Teto de R$ 50 acima do total de agora",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/cap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "cap"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": {{asCapAmount}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "const total = Number(pm.collectionVariables.get('asMonthlyTotal'));",
+                  "const amount = Number(pm.collectionVariables.get('asCapAmount'));",
+                  "pm.test('Campos', () => pm.expect(Object.keys(c)).to.eql(['amount', 'monthlyTotal', 'remaining', 'usagePercent', 'status']));",
+                  "pm.test('Valores', () => { pm.expect(c.amount).to.eql(amount); pm.expect(c.monthlyTotal).to.eql(total); pm.expect(c.remaining).to.eql(50); pm.expect(c.usagePercent).to.eql(total <= 0 ? 0 : Math.floor(total * 100 / amount)); });",
+                  "pm.test('Dentro do teto', () => pm.expect(['OK', 'WARNING']).to.include(c.status));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.82 A lista mostra o teto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const out = pm.response.json();",
+                  "pm.test('Teto junto dos totais', () => { pm.expect(out.cap.amount).to.eql(Number(pm.collectionVariables.get('asCapAmount'))); pm.expect(out.cap.monthlyTotal).to.eql(out.monthlyTotal); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.83 Academia 99,90 em agosto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Academia\",\n  \"amount\": 99.9,\n  \"purchasedAt\": \"2036-08-08T10:00:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.84 Academia 99,90 em setembro: assinatura nova passa do teto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/purchases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "purchases"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseId\": \"{{$guid}}\",\n  \"description\": \"Academia\",\n  \"amount\": 99.9,\n  \"purchasedAt\": \"2036-09-08T10:00:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.85 Aviso: assinaturas acima do teto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_CAP_EXCEEDED');",
+                  "pm.test('Um aviso', () => pm.expect(n.length).to.eql(1));",
+                  "pm.test('Título', () => pm.expect(n[0].title).to.eql('Assinaturas acima do teto'));",
+                  "pm.test('Mensagem', () => { pm.expect(n[0].message).to.include('Com a nova assinatura Academia (R$ 99,90 por mês), suas assinaturas passaram do teto de'); pm.expect(n[0].message).to.include('R$ 49,90 acima.'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.86 O teto agora: passou",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/cap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "cap"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "pm.test('Passou R$ 49,90', () => { pm.expect(c.status).to.eql('EXCEEDED'); pm.expect(c.remaining).to.eql(-49.9); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.87 Tirar o teto",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/cap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "cap"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "42.88 Tirar de novo -> 404",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cards/{{asCardId}}/subscriptions/cap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cards",
+                "{{asCardId}}",
+                "subscriptions",
+                "cap"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Sem teto para as assinaturas'));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

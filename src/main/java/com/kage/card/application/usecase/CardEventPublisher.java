@@ -132,6 +132,17 @@ public interface CardEventPublisher {
      */
     void publishSubscriptionResumed(UUID cardId, UUID subscriptionId, String name, UUID virtualCardId);
 
+    /**
+     * Uma assinatura nova ou um reajuste fez o total mensal das assinaturas passar do teto (ou subir, já
+     * acima dele). Chamar dentro da transação da compra.
+     *
+     * @param increase     quanto o total do mês subiu, em reais
+     * @param monthlyTotal o total de agora; {@code cap} o teto
+     */
+    void publishSubscriptionCapExceeded(UUID cardId, UUID subscriptionId, String name, boolean newSubscription,
+                                        java.math.BigDecimal increase, java.math.BigDecimal monthlyTotal,
+                                        java.math.BigDecimal cap);
+
     /** Resumo das assinaturas da fatura que fechou. Chamar dentro da transação do fechamento. */
     void publishSubscriptionSummary(CardSubscriptions.Summary summary);
 
