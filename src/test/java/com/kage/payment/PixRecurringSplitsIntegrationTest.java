@@ -139,11 +139,12 @@ class PixRecurringSplitsIntegrationTest extends AbstractIntegrationTest {
         });
 
         // véspera: nada; no dia, a de fevereiro (cobranças novas)
-        assertThat(recurringSplits.runDue(d(2, 4)).due()).isZero();
+        // (os testes dividem o banco: a rodada vale para todos, então confere pelo histórico desta)
+        recurringSplits.runDue(d(2, 4));
+        assertThat(recurringSplits.get(created.id()).months()).hasSize(1);
         today(d(2, 5));
-        PixRecurringSplits.RunOutput run = recurringSplits.runDue(d(2, 5));
-        assertThat(run.created()).isEqualTo(1);
-        assertThat(recurringSplits.runDue(d(2, 5)).due()).isZero(); // de novo no mesmo dia: nada
+        recurringSplits.runDue(d(2, 5));
+        recurringSplits.runDue(d(2, 5)); // de novo no mesmo dia: nada
         PixRecurringSplits.RecurringView feb = recurringSplits.get(created.id());
         assertThat(feb.months()).extracting(PixRecurringSplits.Month::period).containsExactly("2027-02", "2027-01");
         assertThat(feb.months().get(0).participants()).extracting(PixRecurringSplits.MonthPart::status)
@@ -155,7 +156,7 @@ class PixRecurringSplitsIntegrationTest extends AbstractIntegrationTest {
 
         // a rodada do dia 5 não rodou: no dia 7, sai a de março (e a próxima continua no dia 5)
         today(d(3, 7));
-        assertThat(recurringSplits.runDue(d(3, 7)).created()).isEqualTo(1);
+        recurringSplits.runDue(d(3, 7));
         PixRecurringSplits.RecurringView march = recurringSplits.get(created.id());
         assertThat(march.months().get(0).period()).isEqualTo("2027-03");
         assertThat(pixSplits.get(march.months().get(0).splitId()).description()).isEqualTo("Aluguel da república 03/2027");
@@ -173,7 +174,8 @@ class PixRecurringSplitsIntegrationTest extends AbstractIntegrationTest {
         assertThatThrownBy(() -> recurringSplits.stop(created.id()))
                 .isInstanceOf(BusinessRuleException.class).hasMessage("A divisão recorrente já foi parada");
         today(d(4, 5));
-        assertThat(recurringSplits.runDue(d(4, 5)).due()).isZero();
+        recurringSplits.runDue(d(4, 5));
+        assertThat(recurringSplits.get(created.id()).months()).hasSize(3);
     }
 
     @Test
@@ -191,9 +193,7 @@ class PixRecurringSplitsIntegrationTest extends AbstractIntegrationTest {
         // a chave que recebe foi apagada: o mês não sai
         deletePixKey.execute(organizer.keyId());
         today(d(1, 10));
-        PixRecurringSplits.RunOutput run = recurringSplits.runDue(d(1, 10));
-        assertThat(run.created()).isZero();
-        assertThat(run.failed()).isEqualTo(1);
+        assertThat(recurringSplits.runDue(d(1, 10)).failed()).isPositive();
         PixRecurringSplits.RecurringView after = recurringSplits.get(created.id());
         assertThat(after.months()).singleElement().satisfies(m -> {
             assertThat(m.period()).isEqualTo("2027-01");
@@ -209,7 +209,95 @@ class PixRecurringSplitsIntegrationTest extends AbstractIntegrationTest {
             assertThat(n.message()).isEqualTo("Não deu para gerar a divisão de 01/2027: a chave PIX não está ativa. Crie a "
                     + "deste mês pelo app; a próxima sai em 10/02/2027.");
         });
-        assertThat(recurringSplits.runDue(d(1, 10)).due()).isZero(); // não insiste no mesmo dia
+        recurringSplits.runDue(d(1, 10)); // não insiste no mesmo dia
+        assertThat(recurringSplits.get(created.id()).months()).hasSize(1);
+
+        // quem organizou cadastra outra chave e troca na recorrente: fevereiro sai
+        String newKey = "internet-nova-" + UUID.randomUUID();
+        registerPixKey.execute(new RegisterPixKey.Input(organizer.accountId(), PixKeyType.RANDOM, newKey));
+        assertThat(recurringSplits.update(created.id(), new PixRecurringSplits.Changes(newKey, null, null, null, null,
+                null, null)).pixKey()).isEqualTo(newKey);
+        today(d(2, 10));
+        recurringSplits.runDue(d(2, 10));
+        assertThat(recurringSplits.get(created.id()).months()).extracting(PixRecurringSplits.Month::status)
+                .containsExactly("OPEN", "FAILED");
+    }
+
+    @Test
+    void editar_valeAPartirDaProximaDivisao_semMexerNasGeradas() {
+        today(d(1, 5));
+        Person organizer = person("rep");
+        Person bia = person("bia");
+        Person caio = person("caio");
+        PixRecurringSplits.RecurringView created = recurringSplits.create(organizer.accountId(), organizer.key(),
+                "Aluguel", new BigDecimal("900"), true, 5, null,
+                List.of(new BillSplitPolicy.Participant("Bia", null, bia.key()), new BillSplitPolicy.Participant("Davi", null)));
+        UUID january = created.months().get(0).splitId();
+        assertThat(created.updatedAt()).isNull();
+
+        // o aluguel reajustou, o Davi saiu e o Caio entrou
+        today(d(1, 20));
+        PixRecurringSplits.RecurringView edited = recurringSplits.update(created.id(), new PixRecurringSplits.Changes(
+                null, null, new BigDecimal("960"), null, null, null,
+                List.of(new BillSplitPolicy.Participant("Bia", null, bia.key()),
+                        new BillSplitPolicy.Participant("Caio", null, caio.key()))));
+        assertThat(edited.total()).isEqualByComparingTo("960");
+        assertThat(edited.participants()).extracting(PixRecurringSplits.ParticipantView::pixKey)
+                .containsExactly(bia.key(), caio.key());
+        assertThat(edited.updatedAt()).isNotNull();
+        assertThat(edited.nextRunOn()).isEqualTo(d(2, 5)); // o dia não mudou
+        // janeiro continua como saiu
+        assertThat(edited.months()).singleElement().satisfies(m -> {
+            assertThat(m.splitId()).isEqualTo(january);
+            assertThat(m.participants()).extracting(PixRecurringSplits.MonthPart::name).containsExactly("Bia", "Davi");
+            assertThat(m.pending()).isEqualByComparingTo("600.00");
+        });
+
+        // fevereiro já sai com o valor e as pessoas novas
+        today(d(2, 5));
+        recurringSplits.runDue(d(2, 5));
+        PixRecurringSplits.Month feb = recurringSplits.get(created.id()).months().get(0);
+        assertThat(feb.participants()).extracting(PixRecurringSplits.MonthPart::amount)
+                .usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("320"), new BigDecimal("320"));
+        assertThat(pixSplits.get(feb.splitId()).ownerAmount()).isEqualByComparingTo("320.00");
+        await(caio.customerId(), "PIX_SPLIT_REQUESTED", 1);
+
+        // trocar o dia: fevereiro já teve divisão, então a próxima é no novo dia de março
+        today(d(2, 10));
+        assertThat(recurringSplits.update(created.id(), new PixRecurringSplits.Changes(null, null, null, null, 20, null,
+                null)).nextRunOn()).isEqualTo(d(3, 20));
+        // no dia 1º de março, trocar para o dia 1: março ainda não teve, sai na hora
+        today(d(3, 1));
+        PixRecurringSplits.RecurringView now = recurringSplits.update(created.id(), new PixRecurringSplits.Changes(
+                null, "Aluguel da casa", null, false, 1, 7, null));
+        assertThat(now.months()).extracting(PixRecurringSplits.Month::period).containsExactly("2027-03", "2027-02", "2027-01");
+        assertThat(now.nextRunOn()).isEqualTo(d(4, 1));
+        PixSplits.SplitView march = pixSplits.get(now.months().get(0).splitId());
+        assertThat(march.description()).isEqualTo("Aluguel da casa 03/2027");
+        assertThat(march.ownerAmount()).isNull(); // includeMe = false: 480 para cada
+        assertThat(march.pending()).isEqualByComparingTo("960.00");
+        assertThat(march.expiresAt()).isEqualTo(LocalDateTime.of(2027, 3, 8, 23, 59, 59));
+
+        // conferida como na criação; nada muda se não passa
+        UUID id = created.id();
+        assertThatThrownBy(() -> recurringSplits.update(id, new PixRecurringSplits.Changes(null, null, null, null, null,
+                null, null))).isInstanceOf(ValidationException.class).hasMessage("Informe o que mudar na divisão recorrente");
+        assertThatThrownBy(() -> recurringSplits.update(id, new PixRecurringSplits.Changes(null, null, null, null, 29,
+                null, null))).isInstanceOf(ValidationException.class).hasMessage("Dia do mês de 1 a 28");
+        assertThatThrownBy(() -> recurringSplits.update(id, new PixRecurringSplits.Changes(null, null, null, null, null,
+                null, List.of()))).isInstanceOf(ValidationException.class).hasMessage("Informe quem vai dividir a conta");
+        assertThatThrownBy(() -> recurringSplits.update(id, new PixRecurringSplits.Changes(null, null, null, null, null,
+                null, List.of(new BillSplitPolicy.Participant("Ana", null, "nao-e-kage")))))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("A chave PIX nao-e-kage não é de um cliente Kage");
+        assertThat(recurringSplits.get(id).participants()).hasSize(2);
+
+        recurringSplits.stop(id);
+        assertThatThrownBy(() -> recurringSplits.update(id, new PixRecurringSplits.Changes(null, null,
+                new BigDecimal("1000"), null, null, null, null)))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("A divisão recorrente foi parada");
+        assertThatThrownBy(() -> recurringSplits.update(UUID.randomUUID(), new PixRecurringSplits.Changes(null, null,
+                new BigDecimal("1000"), null, null, null, null)))
+                .isInstanceOf(NotFoundException.class).hasMessage("Divisão recorrente não encontrada");
     }
 
     @Test

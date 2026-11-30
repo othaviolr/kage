@@ -10,10 +10,21 @@ import java.util.UUID;
 /** Divisões recorrentes: a configuração, quem divide e a divisão gerada em cada mês. */
 public interface PixRecurringSplitRepository {
 
-    /** @param nextRunOn o dia da próxima divisão; {@code stoppedAt} preenchido = não gera mais */
+    /**
+     * @param nextRunOn o dia da próxima divisão; {@code stoppedAt} preenchido = não gera mais
+     * @param updatedAt a última edição; nula = nunca foi editada
+     */
     record Recurring(UUID id, UUID accountId, String pixKey, String description, BigDecimal total, boolean includeMe,
                      int dayOfMonth, int validForDays, LocalDate nextRunOn, LocalDateTime createdAt,
-                     LocalDateTime stoppedAt) {}
+                     LocalDateTime stoppedAt, LocalDateTime updatedAt) {
+
+        public Recurring(UUID id, UUID accountId, String pixKey, String description, BigDecimal total, boolean includeMe,
+                         int dayOfMonth, int validForDays, LocalDate nextRunOn, LocalDateTime createdAt,
+                         LocalDateTime stoppedAt) {
+            this(id, accountId, pixKey, description, total, includeMe, dayOfMonth, validForDays, nextRunOn, createdAt,
+                    stoppedAt, null);
+        }
+    }
 
     /** Como foi informado: nome e/ou chave PIX; {@code amount} nulo = parte igual do que sobra. */
     record Participant(int position, String name, BigDecimal amount, String pixKey) {}
@@ -45,4 +56,10 @@ public interface PixRecurringSplitRepository {
     void scheduleNext(UUID id, LocalDate nextRunOn);
 
     void stop(UUID id, LocalDateTime at);
+
+    /** Grava a configuração editada (chave, descrição, total, includeMe, dia, validade, próxima e updatedAt). */
+    void update(Recurring recurring);
+
+    /** Troca quem divide pela lista nova. */
+    void replaceParticipants(UUID id, List<Participant> participants);
 }

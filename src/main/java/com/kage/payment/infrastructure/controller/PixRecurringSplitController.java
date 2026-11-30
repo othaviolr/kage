@@ -55,6 +55,20 @@ public class PixRecurringSplitController {
         return ResponseEntity.ok(recurringSplits.get(id));
     }
 
+    /** Muda a partir da próxima divisão (campo ausente fica como está; {@code participants} troca a lista toda). */
+    @org.springframework.web.bind.annotation.PatchMapping("/{id}")
+    public ResponseEntity<PixRecurringSplits.RecurringView> update(@PathVariable UUID id, @RequestBody UpdateRequest request) {
+        accessGuard.checkAccount(recurringSplits.accountOf(id));
+        PixRecurringSplits.Changes changes = request == null ? null : new PixRecurringSplits.Changes(request.pixKey(),
+                request.description(), request.total(), request.includeMe(), request.dayOfMonth(), request.validForDays(),
+                request.participants() == null ? null : request.participants().stream()
+                        .map(p -> new BillSplitPolicy.Participant(p.name(), p.amount(), p.pixKey())).toList());
+        return ResponseEntity.ok(recurringSplits.update(id, changes));
+    }
+
+    public record UpdateRequest(String pixKey, String description, BigDecimal total, Boolean includeMe, Integer dayOfMonth,
+                                Integer validForDays, List<PixSplitController.ParticipantRequest> participants) {}
+
     /** Para de gerar (as divisões já geradas continuam). */
     @DeleteMapping("/{id}")
     public ResponseEntity<PixRecurringSplits.RecurringView> stop(@PathVariable UUID id) {
