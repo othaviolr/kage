@@ -39919,6 +39919,397 @@
               ]
             }
           }
+        },
+        {
+          "name": "43.48 Repassar uma parte que não foi recusada -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql(\"Só dá para repassar uma parte recusada\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit4Id}}/parts/2/reassign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit4Id}}",
+                "parts",
+                "2",
+                "reassign"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Duda\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.49 Repassar para quem recusou -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql(\"A mesma pessoa aparece duas vezes na divisão\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}/parts/1/reassign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}",
+                "parts",
+                "1",
+                "reassign"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pixKey\": \"{{sqPixKey}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.50 Repassar o café recusado para a Duda",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('A recusada aponta para a nova', () => { pm.expect(s.participants[0].status).to.eql('DECLINED'); pm.expect(s.participants[0].resolution).to.eql('REASSIGNED'); pm.expect(s.participants[0].reassignedTo).to.eql(2); });",
+                  "pm.test('A Duda, com o mesmo valor e um código novo', () => { const d = s.participants[1]; pm.expect(d.position).to.eql(2); pm.expect(d.name).to.eql('Duda'); pm.expect(d.amount).to.eql(20); pm.expect(d.status).to.eql('OPEN'); pm.expect(d.kageContact).to.eql(false); pm.expect(d.pixCopyPaste).to.not.eql(s.participants[0].pixCopyPaste); });",
+                  "pm.test('Volta a esperar pagamento', () => { pm.expect(s.status).to.eql('OPEN'); pm.expect(s.pending).to.eql(20); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}/parts/1/reassign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}",
+                "parts",
+                "1",
+                "reassign"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Duda\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.51 Repassar de novo -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql(\"A parte já foi repassada\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}/parts/1/reassign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}",
+                "parts",
+                "1",
+                "reassign"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Eva\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.52 Ficar com a parte já repassada -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql(\"A parte já foi repassada\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}/parts/1/absorb",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}",
+                "parts",
+                "1",
+                "absorb"
+              ]
+            }
+          }
+        },
+        {
+          "name": "43.53 Sorvete: 30 só com o contato Kage",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('spSplit6Id', pm.response.json().id);",
+                  "pm.test('Quem organizou não entrou', () => pm.expect(pm.response.json().ownerAmount).to.eql(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Sorvete\",\n  \"total\": 30,\n  \"includeMe\": false,\n  \"participants\": [\n    {\n      \"name\": \"Bia\",\n      \"pixKey\": \"{{sqPixKey}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.54 O contato recusa o sorvete",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Recusada', () => pm.expect(pm.response.json().status).to.eql('DECLINED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit6Id}}/parts/1/decline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit6Id}}",
+                "parts",
+                "1",
+                "decline"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.55 Ficar com a parte recusada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('Soma na parte de quem organizou', () => { pm.expect(s.ownerAmount).to.eql(30); pm.expect(s.participants[0].resolution).to.eql('ABSORBED'); pm.expect(s.participants[0].reassignedTo).to.eql(null); pm.expect(s.pending).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit6Id}}/parts/1/absorb",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit6Id}}",
+                "parts",
+                "1",
+                "absorb"
+              ]
+            }
+          }
+        },
+        {
+          "name": "43.56 Ficar com ela de novo -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql(\"Você já ficou com esta parte\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit6Id}}/parts/1/absorb",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit6Id}}",
+                "parts",
+                "1",
+                "absorb"
+              ]
+            }
+          }
         }
       ]
     },

@@ -79,6 +79,25 @@ public class PixSplitController {
         return ResponseEntity.ok(pixSplits.decline(splitId, position, accountId, request.reason()));
     }
 
+    /** Quem organizou repassa a parte recusada a outra pessoa (nome e/ou chave PIX de um cliente Kage). */
+    @PostMapping("/{splitId}/parts/{position}/reassign")
+    public ResponseEntity<PixSplits.SplitView> reassign(@PathVariable UUID splitId, @PathVariable int position,
+                                                        @RequestBody ReassignRequest request) {
+        accessGuard.checkAccount(pixSplits.accountOf(splitId));
+        return ResponseEntity.ok(pixSplits.reassign(splitId, position, request == null ? null : request.name(),
+                request == null ? null : request.pixKey()));
+    }
+
+    /** O valor é o da parte recusada; sem nome, vale o do cadastro de quem tem a chave. */
+    public record ReassignRequest(String name, String pixKey) {}
+
+    /** Quem organizou fica com a parte recusada (soma na parte dele). */
+    @PostMapping("/{splitId}/parts/{position}/absorb")
+    public ResponseEntity<PixSplits.SplitView> absorb(@PathVariable UUID splitId, @PathVariable int position) {
+        accessGuard.checkAccount(pixSplits.accountOf(splitId));
+        return ResponseEntity.ok(pixSplits.absorb(splitId, position));
+    }
+
     /** @param reason opcional, até 100 caracteres (vai no aviso a quem organizou) */
     public record DeclineRequest(UUID accountId, String reason) {}
 

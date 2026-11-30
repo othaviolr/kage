@@ -227,6 +227,142 @@ class PixSplitsIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void repassarAParteRecusada_novaParteComNovaCobranca_eONovoContatoRecebeOPedido() {
+        Organizer o = organizer();
+        Contact bia = contact();
+        Contact caio = contact();
+        Contact eva = contact();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Churrasco", new BigDecimal("90"), false, 2,
+                List.of(new BillSplitPolicy.Participant("Bia", null, bia.key()),
+                        new BillSplitPolicy.Participant("Caio", null, caio.key()), p("Davi")));
+        assertThatThrownBy(() -> pixSplits.reassign(split.id(), 2, "Eva", null))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Só dá para repassar uma parte recusada");
+        pixSplits.decline(split.id(), 2, caio.accountId(), null);
+
+        // quem já está na divisão (inclusive quem recusou) não recebe a parte
+        assertThatThrownBy(() -> pixSplits.reassign(split.id(), 2, null, bia.key()))
+                .isInstanceOf(ValidationException.class).hasMessage("A mesma pessoa aparece duas vezes na divisão");
+        assertThatThrownBy(() -> pixSplits.reassign(split.id(), 2, null, caio.key()))
+                .isInstanceOf(ValidationException.class).hasMessage("A mesma pessoa aparece duas vezes na divisão");
+        assertThatThrownBy(() -> pixSplits.reassign(split.id(), 2, null, null))
+                .isInstanceOf(ValidationException.class).hasMessage("Informe o nome de cada pessoa");
+        assertThatThrownBy(() -> pixSplits.reassign(split.id(), 9, "Eva", null))
+                .isInstanceOf(NotFoundException.class).hasMessage("Parte não encontrada");
+
+        PixSplits.SplitView reassigned = pixSplits.reassign(split.id(), 2, null, eva.key());
+        assertThat(reassigned.participants()).extracting(PixSplits.PartView::name)
+                .containsExactly("Bia", "Caio", "Davi", "Cliente");
+        assertThat(reassigned.participants().get(1)).satisfies(part -> {
+            assertThat(part.status()).isEqualTo("DECLINED");
+            assertThat(part.resolution()).isEqualTo("REASSIGNED");
+            assertThat(part.reassignedTo()).isEqualTo(4);
+        });
+        assertThat(reassigned.participants().get(3)).satisfies(part -> {
+            assertThat(part.position()).isEqualTo(4);
+            assertThat(part.amount()).isEqualByComparingTo("30.00");
+            assertThat(part.status()).isEqualTo("OPEN");
+            assertThat(part.kageContact()).isTrue();
+            assertThat(part.chargeId()).isNotEqualTo(split.participants().get(1).chargeId());
+            assertThat(pixCharges.get(part.chargeId()).expiresAt()).isEqualTo(split.expiresAt()); // vence junto com as outras
+        });
+        assertThat(reassigned.pending()).isEqualByComparingTo("90.00");
+        assertThat(reassigned.participantCount()).isEqualTo(4);
+        await(eva.customerId(), "PIX_SPLIT_REQUESTED", 1);
+        assertThat(notifications(eva.customerId(), "PIX_SPLIT_REQUESTED")).singleElement()
+                .satisfies(n -> assertThat(n.title()).isEqualTo("Cliente dividiu \"Churrasco\" com você"));
+        assertThat(pixSplits.requestsOf(eva.accountId())).singleElement()
+                .satisfies(r -> { assertThat(r.position()).isEqualTo(4); assertThat(r.status()).isEqualTo("OPEN"); });
+
+        assertThatThrownBy(() -> pixSplits.reassign(split.id(), 2, "Fabi", null))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("A parte já foi repassada");
+        assertThatThrownBy(() -> pixSplits.absorb(split.id(), 2))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("A parte já foi repassada");
+
+        // todos pagam: quitada, com os 90
+        pixCopyPaste.pay(bia.accountId(), pixSplits.codeToPay(split.id(), 1, bia.accountId()), null, null);
+        pay(split.participants().get(2).pixCopyPaste());
+        pixCopyPaste.pay(eva.accountId(), pixSplits.codeToPay(split.id(), 4, eva.accountId()), null, null);
+        await(o.customerId(), "PIX_SPLIT_COMPLETED", 1);
+        assertThat(notifications(o.customerId(), "PIX_SPLIT_COMPLETED")).singleElement().satisfies(n ->
+                assertThat(n.message()).isEqualTo("As 3 pessoas pagaram suas partes de \"Churrasco\": R$ 90,00 recebidos."));
+        assertThat(pixSplits.get(split.id()).status()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void ficarComAParteRecusada_somaNaParteDeQuemOrganizou() {
+        Organizer o = organizer();
+        Contact bia = contact();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Pizza", new BigDecimal("90"), null, null,
+                List.of(p("Ana"), new BillSplitPolicy.Participant("Bia", null, bia.key())));
+        assertThat(split.ownerAmount()).isEqualByComparingTo("30.00");
+        pixSplits.decline(split.id(), 2, bia.accountId(), null);
+
+        PixSplits.SplitView absorbed = pixSplits.absorb(split.id(), 2);
+        assertThat(absorbed.ownerAmount()).isEqualByComparingTo("60.00");
+        assertThat(absorbed.participants().get(1).resolution()).isEqualTo("ABSORBED");
+        assertThat(absorbed.participants().get(1).reassignedTo()).isNull();
+        assertThat(absorbed.pending()).isEqualByComparingTo("30.00"); // só a da Ana
+        assertThatThrownBy(() -> pixSplits.absorb(split.id(), 2))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Você já ficou com esta parte");
+        assertThatThrownBy(() -> pixSplits.reassign(split.id(), 2, "Duda", null))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Você já ficou com esta parte");
+
+        // sem entrar na divisão no começo, passa a ter a parte
+        Contact caio = contact();
+        PixSplits.SplitView other = pixSplits.create(o.accountId(), o.key(), "Bolo", new BigDecimal("40"), false, null,
+                List.of(p("Ana"), new BillSplitPolicy.Participant("Caio", null, caio.key())));
+        assertThat(other.ownerAmount()).isNull();
+        pixSplits.decline(other.id(), 2, caio.accountId(), null);
+        assertThat(pixSplits.absorb(other.id(), 2).ownerAmount()).isEqualByComparingTo("20.00");
+    }
+
+    @Test
+    void repassarDepoisDeQuitada_reabre_eOTodosPagaramSaiNoFim() {
+        Organizer o = organizer();
+        Contact bia = contact();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Pizza", new BigDecimal("60"), false, null,
+                List.of(p("Ana"), new BillSplitPolicy.Participant("Bia", null, bia.key())));
+        pay(split.participants().get(0).pixCopyPaste());
+        pixSplits.decline(split.id(), 2, bia.accountId(), null);
+        assertThat(pixSplits.get(split.id()).status()).isEqualTo("COMPLETED");
+
+        PixSplits.SplitView reopened = pixSplits.reassign(split.id(), 2, "  Duda  ", null);
+        assertThat(reopened.status()).isEqualTo("OPEN");
+        assertThat(reopened.completedAt()).isNull();
+        assertThat(reopened.participants().get(2)).satisfies(part -> {
+            assertThat(part.name()).isEqualTo("Duda");
+            assertThat(part.kageContact()).isFalse();
+        });
+        assertThat(pixCharges.get(reopened.participants().get(2).chargeId()).expiresAt()).isNull(); // a divisão não vence
+
+        pay(reopened.participants().get(2).pixCopyPaste());
+        await(o.customerId(), "PIX_SPLIT_COMPLETED", 1);
+        assertThat(notifications(o.customerId(), "PIX_SPLIT_COMPLETED")).singleElement().satisfies(n ->
+                assertThat(n.message()).isEqualTo("As 2 pessoas pagaram suas partes de \"Pizza\": R$ 60,00 recebidos."));
+        assertThat(pixSplits.get(split.id()).completedAt()).isNotNull();
+    }
+
+    @Test
+    void repassar_divisaoQueVenceHoje_naoDa() {
+        Organizer o = organizer();
+        Contact bia = contact();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Pizza", new BigDecimal("60"), false, 1,
+                List.of(p("Ana"), new BillSplitPolicy.Participant("Bia", null, bia.key())));
+        pixSplits.decline(split.id(), 2, bia.accountId(), null);
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        com.kage.shared.domain.DomainTime.use(java.time.Clock.fixed(split.expiresAt().toLocalDate().atTime(12, 0)
+                .atZone(zone).toInstant(), zone));
+        try {
+            assertThatThrownBy(() -> pixSplits.reassign(split.id(), 2, "Duda", null))
+                    .isInstanceOf(BusinessRuleException.class)
+                    .hasMessage("A divisão vence hoje: fique com a parte ou cobre por fora");
+            assertThat(pixSplits.absorb(split.id(), 2).ownerAmount()).isEqualByComparingTo("30.00"); // ficar com ela dá
+        } finally {
+            com.kage.shared.domain.DomainTime.reset();
+        }
+    }
+
+    @Test
     void recusarAUltimaQueFaltava_quitaADivisao() {
         Organizer o = organizer();
         Contact bia = contact();

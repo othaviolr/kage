@@ -16,6 +16,7 @@ import com.kage.shared.domain.pix.PixBrCode;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,10 +41,13 @@ public class PixSplits {
      * @param payerName     quem pagou (o PIX concluído); nulo enquanto não pagou
      * @param kageContact   a pessoa foi informada pela chave PIX de um cliente Kage (recebe os avisos no app)
      * @param declineReason o motivo da recusa, se ela deu
+     * @param resolution    o destino da parte recusada: REASSIGNED (repassada a outra pessoa, a parte
+     *                      {@code reassignedTo}) ou ABSORBED (quem organizou ficou com ela); nulo = nenhum ainda
      */
     public record PartView(int position, String name, BigDecimal amount, UUID chargeId, String pixCopyPaste,
                            String status, String payerName, LocalDateTime paidAt, LocalDateTime lastRemindedAt,
-                           boolean kageContact, LocalDateTime declinedAt, String declineReason) {}
+                           boolean kageContact, LocalDateTime declinedAt, String declineReason, String resolution,
+                           Integer reassignedTo) {}
 
     /** Quem deve recusou a parte: o aviso para quem organizou. */
     public record PartDeclined(UUID splitId, int position, UUID accountId, String name, String description,
@@ -380,6 +384,62 @@ public class PixSplits {
                 declined.declinedAt());
     }
 
+    /**
+     * A parte recusada vai para outra pessoa: uma parte nova no fim da divisão, com o mesmo valor e uma cobrança
+     * nova (de uso único, com a mesma validade das outras). Informada pela chave PIX de um cliente Kage, a
+     * pessoa recebe o pedido no app (sem nome, vale o dela) — e não pode ser alguém que já está na divisão.
+     * A divisão quitada volta a esperar o pagamento dessa parte.
+     */
+    @Transactional
+    public SplitView reassign(UUID splitId, int position, String name, String pixKey) {
+        Split split = splits.findByIdForUpdate(splitId).orElseThrow(() -> new NotFoundException("Divisão não encontrada"));
+        List<Part> parts = splits.partsOf(splitId);
+        Part declined = declinedToResolve(split, parts, position);
+        LocalDate today = DomainTime.today();
+        Integer validForDays = null;
+        if (split.expiresAt() != null) {
+            long days = java.time.temporal.ChronoUnit.DAYS.between(today, split.expiresAt().toLocalDate());
+            if (days < 1) throw new BusinessRuleException("A divisão vence hoje: fique com a parte ou cobre por fora");
+            validForDays = (int) days;
+        }
+        UUID debtor = pixKey == null || pixKey.isBlank() ? null : kageContact(split.accountId(), pixKey.strip());
+        if (debtor != null && parts.stream().anyMatch(p -> debtor.equals(p.debtorAccountId()))) {
+            throw new ValidationException("A mesma pessoa aparece duas vezes na divisão");
+        }
+        String who = BillSplitPolicy.name(debtor != null && (name == null || name.isBlank()) ? firstName(debtor) : name);
+        int newPosition = parts.stream().mapToInt(Part::position).max().orElse(0) + 1;
+        PixCharges.ChargeView charge = pixCharges.create(split.accountId(), split.pixKey(), declined.amount(),
+                message(split.pixKey(), split.description(), who), true, validForDays);
+        splits.insertPart(new Part(splitId, newPosition, who, declined.amount(), charge.id(), null, debtor));
+        splits.markPartResolved(splitId, position, "REASSIGNED", newPosition, DomainTime.now());
+        if (split.completedAt() != null) splits.reopen(splitId);
+        if (debtor != null) {
+            events.publishSplitPartRequested(new PartRequested(splitId, newPosition, debtor, firstName(split.accountId()),
+                    split.description(), declined.amount(), charge.expiresAt(), false));
+        }
+        return view(find(splitId));
+    }
+
+    /** Quem organizou fica com a parte recusada: o valor soma na parte dele (que não é cobrada). */
+    @Transactional
+    public SplitView absorb(UUID splitId, int position) {
+        Split split = splits.findByIdForUpdate(splitId).orElseThrow(() -> new NotFoundException("Divisão não encontrada"));
+        Part declined = declinedToResolve(split, splits.partsOf(splitId), position);
+        splits.markPartResolved(splitId, position, "ABSORBED", null, DomainTime.now());
+        splits.addToOwnerAmount(splitId, declined.amount());
+        return view(find(splitId));
+    }
+
+    private static Part declinedToResolve(Split split, List<Part> parts, int position) {
+        if (split.cancelledAt() != null) throw new BusinessRuleException("A divisão foi cancelada");
+        Part part = parts.stream().filter(p -> p.position() == position).findFirst()
+                .orElseThrow(() -> new NotFoundException("Parte não encontrada"));
+        if (part.declinedAt() == null) throw new BusinessRuleException("Só dá para repassar uma parte recusada");
+        if ("REASSIGNED".equals(part.resolution())) throw new BusinessRuleException("A parte já foi repassada");
+        if ("ABSORBED".equals(part.resolution())) throw new BusinessRuleException("Você já ficou com esta parte");
+        return part;
+    }
+
     private static PartView partOf(SplitView view, int position) {
         return view.participants().stream().filter(p -> p.position() == position).findFirst().orElseThrow();
     }
@@ -433,7 +493,8 @@ public class PixSplits {
             received = received.add(charge.received());
             parts.add(new PartView(part.position(), part.name(), part.amount(), part.chargeId(), charge.pixCopyPaste(),
                     status, done == null ? null : done.payerName(), done == null ? null : done.paidAt(), part.remindedAt(),
-                    part.debtorAccountId() != null, part.declinedAt(), part.declineReason()));
+                    part.debtorAccountId() != null, part.declinedAt(), part.declineReason(), part.resolution(),
+                    part.reassignedTo()));
         }
         boolean anyOpen = parts.stream().anyMatch(p -> p.status().equals("OPEN") || p.status().equals("PROCESSING"));
         String status = split.cancelledAt() != null ? "CANCELLED"
