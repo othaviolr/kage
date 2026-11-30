@@ -126,7 +126,12 @@ public final class InboundEvents {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record SubscriptionCapExceeded(UUID cardId, UUID subscriptionId, String name, boolean newSubscription,
-                                          BigDecimal increase, BigDecimal monthlyTotal, BigDecimal cap) {}
+                                          BigDecimal increase, BigDecimal monthlyTotal, BigDecimal cap,
+                                          CapSuggestion suggestion) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record CapSuggestion(UUID subscriptionId, String name, BigDecimal monthlyCost, BigDecimal totalAfter,
+                                boolean withinCap, boolean canPause) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record SubscriptionSaved(String name, String reason, BigDecimal amount) {}
