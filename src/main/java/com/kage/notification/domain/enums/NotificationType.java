@@ -70,6 +70,8 @@ public enum NotificationType {
     CARD_SUBSCRIPTION_RESUMED(CARD_PURCHASES, false),
     /** Fatura fechou: quanto deixou de pagar nela pausando e cancelando assinaturas, e o total do ano. */
     CARD_SUBSCRIPTION_SAVINGS(CARD_PURCHASES, false),
+    /** Uma assinatura nova ou um reajuste fez o total mensal das assinaturas passar do teto do cliente. */
+    CARD_SUBSCRIPTION_CAP_EXCEEDED(CARD_PURCHASES, false),
     PASSWORD_CHANGED(SECURITY, true),
     NEW_DEVICE_LOGIN(SECURITY, true),
     LIMIT_INCREASE_REQUESTED(SECURITY, true),

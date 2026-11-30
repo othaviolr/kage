@@ -38,6 +38,30 @@ public class CardSubscriptionController {
         return ResponseEntity.ok(cardSubscriptions.list(id));
     }
 
+    /** Teto do total mensal das assinaturas e quanto dele já está em uso (404 sem teto). */
+    @GetMapping("/cap")
+    public ResponseEntity<CardSubscriptions.Cap> cap(@PathVariable UUID id) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.ok(cardSubscriptions.cap(id));
+    }
+
+    /** Cria ou troca o teto: uma assinatura nova ou um reajuste que passe dele avisa. */
+    @PutMapping("/cap")
+    public ResponseEntity<CardSubscriptions.Cap> setCap(@PathVariable UUID id, @RequestBody CapRequest request) {
+        accessGuard.checkCard(id);
+        return ResponseEntity.ok(cardSubscriptions.setCap(id, request == null ? null : request.amount()));
+    }
+
+    @DeleteMapping("/cap")
+    public ResponseEntity<Void> removeCap(@PathVariable UUID id) {
+        accessGuard.checkCard(id);
+        cardSubscriptions.removeCap(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** @param amount o teto do total mensal, em reais */
+    public record CapRequest(java.math.BigDecimal amount) {}
+
     /** Quanto deixou de pagar no ano pausando e cancelando assinaturas ({@code year} vazio = o ano de hoje). */
     @GetMapping("/savings")
     public ResponseEntity<CardSubscriptions.Savings> savings(@PathVariable UUID id,

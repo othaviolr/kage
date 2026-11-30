@@ -99,9 +99,34 @@ public class CardSubscriptions {
                        LocalDate nextChargeDate, SubscriptionPolicy.PriceChange lastPriceChange, boolean dismissed,
                        List<Charge> charges, VirtualCards.Output virtualCard, LocalDate resumesOn) {}
 
-    /** Totais só das ativas e não dispensadas (pausada não conta: não está cobrando). */
+    /**
+     * Totais só das ativas e não dispensadas (pausada não conta: não está cobrando).
+     *
+     * @param cap o teto do total mensal; nulo = sem teto
+     */
     public record Output(UUID cardId, List<Item> subscriptions, int activeCount, BigDecimal monthlyTotal,
-                         BigDecimal annualTotal) {}
+                         BigDecimal annualTotal, Cap cap) {}
+
+    public enum CapStatus {
+        /** Abaixo de 80% do teto. */
+        OK,
+        /** De 80% até o teto. */
+        WARNING,
+        /** Passou do teto. */
+        EXCEEDED
+    }
+
+    /**
+     * Teto do total mensal das assinaturas.
+     *
+     * @param monthlyTotal o total de agora (o mesmo da lista: ativas e não dispensadas)
+     * @param remaining    quanto ainda cabe (negativo = passou do teto)
+     * @param usagePercent o total sobre o teto, arredondado para baixo
+     */
+    public record Cap(BigDecimal amount, BigDecimal monthlyTotal, BigDecimal remaining, int usagePercent, String status) {}
+
+    /** Teto de até tanto por mês: evita valor digitado errado. */
+    static final BigDecimal MAX_CAP = new BigDecimal("100000.00");
 
     private final CardRepository cardRepository;
     private final InvoiceRepository invoiceRepository;
@@ -155,7 +180,41 @@ public class CardSubscriptions {
         List<Item> counted = items.stream()
                 .filter(i -> !i.dismissed() && Status.ACTIVE.name().equals(i.status())).toList();
         BigDecimal monthly = counted.stream().map(Item::monthlyCost).reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new Output(cardId, items, counted.size(), monthly, monthly.multiply(BigDecimal.valueOf(12)));
+        return new Output(cardId, items, counted.size(), monthly, monthly.multiply(BigDecimal.valueOf(12)),
+                dismissals.capOf(cardId).map(cap -> capOf(cap, monthly)).orElse(null));
+    }
+
+    /** O teto do total mensal das assinaturas e quanto dele já está em uso. */
+    public Cap cap(UUID cardId) {
+        Output list = list(cardId);
+        if (list.cap() == null) throw new NotFoundException("Sem teto para as assinaturas");
+        return list.cap();
+    }
+
+    /**
+     * Cria ou troca o teto do total mensal das assinaturas. Um teto abaixo do total de agora vale (sai como
+     * EXCEEDED), sem aviso: o aviso é para quando uma assinatura nova ou um reajuste passa dele.
+     */
+    public Cap setCap(UUID cardId, BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) throw new ValidationException("Teto deve ser maior que zero");
+        if (amount.scale() > 2) throw new ValidationException("Teto com no máximo 2 casas decimais");
+        if (amount.compareTo(MAX_CAP) > 0) throw new ValidationException("Teto de até R$ 100.000,00 por mês");
+        requireCard(cardId);
+        dismissals.saveCap(cardId, amount, DomainTime.now());
+        return cap(cardId);
+    }
+
+    public void removeCap(UUID cardId) {
+        requireCard(cardId);
+        if (!dismissals.deleteCap(cardId)) throw new NotFoundException("Sem teto para as assinaturas");
+    }
+
+    static Cap capOf(BigDecimal cap, BigDecimal total) {
+        int percent = total.signum() <= 0 ? 0
+                : total.multiply(BigDecimal.valueOf(100)).divide(cap, 0, java.math.RoundingMode.DOWN).intValue();
+        CapStatus status = total.compareTo(cap) > 0 ? CapStatus.EXCEEDED
+                : percent >= 80 ? CapStatus.WARNING : CapStatus.OK;
+        return new Cap(cap, total, cap.subtract(total), percent, status.name());
     }
 
     public Item get(UUID cardId, UUID subscriptionId) {
@@ -537,15 +596,36 @@ public class CardSubscriptions {
         BigDecimal monthly = charge.cost();
         List<SubscriptionPolicy.Charge> before = sameMerchant.stream().filter(c -> !c.purchaseId().equals(purchaseId))
                 .toList();
+        String name = nameOf(cardId, detected);
         if (SubscriptionPolicy.detectOne(key, before, paused).isEmpty()) {
-            eventPublisher.publishSubscriptionDetected(cardId, idOf(cardId, key), nameOf(cardId, detected), charge.currency(),
+            eventPublisher.publishSubscriptionDetected(cardId, idOf(cardId, key), name, charge.currency(),
                     charge.amount(), monthly.multiply(BigDecimal.valueOf(12)), detected.nextChargeDate());
+            checkCap(cardId, key, name, true, monthly);
             return;
         }
         SubscriptionPolicy.PriceChange change = detected.latestChange().orElse(null);
         if (change == null) return;
-        eventPublisher.publishSubscriptionPriceChanged(cardId, idOf(cardId, key), nameOf(cardId, detected), change.currency(),
+        eventPublisher.publishSubscriptionPriceChanged(cardId, idOf(cardId, key), name, change.currency(),
                 change.from(), change.to(), change.percent(), monthly.multiply(BigDecimal.valueOf(12)));
+        if (change.to().compareTo(change.from()) > 0) {
+            BigDecimal previous = detected.charges().get(detected.charges().size() - 2).cost();
+            checkCap(cardId, key, name, false, monthly.subtract(previous));
+        }
+    }
+
+    /**
+     * Uma assinatura nova ou um reajuste aumentou o total do mês em {@code increase} (em reais): avisa se o
+     * total passou do teto. Já acima do teto, avisa de novo a cada aumento. Pausada não conta no total.
+     */
+    private void checkCap(UUID cardId, String key, String name, boolean newSubscription, BigDecimal increase) {
+        if (increase.signum() <= 0 || dismissals.capOf(cardId).isEmpty()) return;
+        UUID id = idOf(cardId, key);
+        Output list = list(cardId);
+        boolean counted = list.subscriptions().stream()
+                .anyMatch(i -> i.id().equals(id) && !i.dismissed() && Status.ACTIVE.name().equals(i.status()));
+        if (!counted || !CapStatus.EXCEEDED.name().equals(list.cap().status())) return;
+        eventPublisher.publishSubscriptionCapExceeded(cardId, id, name, newSubscription, increase, list.monthlyTotal(),
+                list.cap().amount());
     }
 
     /**

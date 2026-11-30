@@ -579,6 +579,86 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
                 assertThat(n.title()).isEqualTo("Netflix cobra amanhã"));
     }
 
+    @Test
+    void teto_avisaQuandoAssinaturaNovaOuReajustePassaDele() {
+        Setup s = card();
+        String capType = "CARD_SUBSCRIPTION_CAP_EXCEEDED";
+        buy(s.cardId(), "Netflix", "39.90", d(1, 15));
+        buy(s.cardId(), "Netflix", "39.90", d(2, 15));
+
+        assertThat(cardSubscriptions.list(s.cardId()).cap()).isNull();
+        assertThatThrownBy(() -> cardSubscriptions.cap(s.cardId()))
+                .isInstanceOf(NotFoundException.class).hasMessage("Sem teto para as assinaturas");
+        assertThatThrownBy(() -> cardSubscriptions.removeCap(s.cardId()))
+                .isInstanceOf(NotFoundException.class).hasMessage("Sem teto para as assinaturas");
+        assertThatThrownBy(() -> cardSubscriptions.setCap(s.cardId(), null))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class).hasMessage("Teto deve ser maior que zero");
+        assertThatThrownBy(() -> cardSubscriptions.setCap(s.cardId(), BigDecimal.ZERO))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class).hasMessage("Teto deve ser maior que zero");
+        assertThatThrownBy(() -> cardSubscriptions.setCap(s.cardId(), new BigDecimal("10.001")))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class)
+                .hasMessage("Teto com no máximo 2 casas decimais");
+        assertThatThrownBy(() -> cardSubscriptions.setCap(s.cardId(), new BigDecimal("100000.01")))
+                .isInstanceOf(com.kage.shared.domain.exception.ValidationException.class)
+                .hasMessage("Teto de até R$ 100.000,00 por mês");
+        assertThatThrownBy(() -> cardSubscriptions.setCap(UUID.randomUUID(), BigDecimal.TEN))
+                .isInstanceOf(NotFoundException.class);
+
+        CardSubscriptions.Cap cap = cardSubscriptions.setCap(s.cardId(), new BigDecimal("100.00"));
+        assertThat(cap.amount()).isEqualByComparingTo("100.00");
+        assertThat(cap.monthlyTotal()).isEqualByComparingTo("39.90");
+        assertThat(cap.remaining()).isEqualByComparingTo("60.10");
+        assertThat(cap.usagePercent()).isEqualTo(39);
+        assertThat(cap.status()).isEqualTo("OK");
+
+        buy(s.cardId(), "Spotify", "21.90", d(1, 20));
+        buy(s.cardId(), "Spotify", "21.90", d(2, 20));
+        buy(s.cardId(), "Clube do Café", "30.00", d(1, 22));
+        buy(s.cardId(), "Clube do Café", "30.00", d(2, 22)); // 91,80: perto, mas dentro do teto
+        assertThat(cardSubscriptions.list(s.cardId()).cap()).satisfies(c -> {
+            assertThat(c.monthlyTotal()).isEqualByComparingTo("91.80");
+            assertThat(c.usagePercent()).isEqualTo(91);
+            assertThat(c.status()).isEqualTo("WARNING");
+        });
+        // um teto abaixo do total vale, sem aviso (o aviso é para o que entra depois)
+        assertThat(cardSubscriptions.setCap(s.cardId(), new BigDecimal("50"))).satisfies(c -> {
+            assertThat(c.status()).isEqualTo("EXCEEDED");
+            assertThat(c.remaining()).isEqualByComparingTo("-41.80");
+            assertThat(c.usagePercent()).isEqualTo(183);
+        });
+        cardSubscriptions.setCap(s.cardId(), new BigDecimal("100.00"));
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(s.customerId(), capType)).isEmpty();
+
+        // o reajuste da Netflix passa do teto
+        buy(s.cardId(), "Netflix", "49.90", d(3, 15));
+        await(s.customerId(), capType, 1);
+        assertThat(notifications(s.customerId(), capType)).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Assinaturas acima do teto");
+            assertThat(n.message()).isEqualTo("Com o reajuste de Netflix (+R$ 10,00 por mês), suas assinaturas passaram "
+                    + "do teto de R$ 100,00: somam R$ 101,80 por mês, R$ 1,80 acima. Veja no app quais dá para pausar ou "
+                    + "cancelar.");
+        });
+        assertThat(cardSubscriptions.cap(s.cardId()).status()).isEqualTo("EXCEEDED");
+
+        // já acima, uma assinatura nova avisa de novo
+        buy(s.cardId(), "Academia", "99.90", d(2, 25));
+        buy(s.cardId(), "Academia", "99.90", d(3, 25));
+        await(s.customerId(), capType, 2);
+        assertThat(notifications(s.customerId(), capType)).anySatisfy(n -> assertThat(n.message())
+                .isEqualTo("Com a nova assinatura Academia (R$ 99,90 por mês), suas assinaturas continuam acima do teto "
+                        + "de R$ 100,00: somam R$ 201,70 por mês, R$ 101,70 acima. Veja no app quais dá para pausar ou cancelar."));
+
+        // baixar de preço não avisa; sem teto, nada avisa
+        buy(s.cardId(), "Netflix", "39.90", d(4, 15));
+        cardSubscriptions.removeCap(s.cardId());
+        assertThat(cardSubscriptions.list(s.cardId()).cap()).isNull();
+        buy(s.cardId(), "Academia", "129.90", d(4, 25));
+        await(s.customerId(), TYPE, 3); // os avisos de valor saíram: os do teto já teriam saído junto
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(s.customerId(), capType)).hasSize(2);
+    }
+
     private void await(UUID customerId, int count) {
         awaitUntil(() -> alerts(customerId).size() >= count, Duration.ofSeconds(15));
     }

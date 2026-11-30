@@ -79,4 +79,24 @@ public class JdbcSubscriptionDismissalRepository implements SubscriptionDismissa
                         """,
                 cardId, merchantKey, java.sql.Date.valueOf(chargeDate), Timestamp.valueOf(at)) > 0;
     }
+
+    @Override
+    public java.util.Optional<java.math.BigDecimal> capOf(UUID cardId) {
+        return jdbcTemplate.queryForList("SELECT amount FROM card_subscription_caps WHERE card_id = ?",
+                java.math.BigDecimal.class, cardId).stream().findFirst();
+    }
+
+    @Override
+    public void saveCap(UUID cardId, java.math.BigDecimal amount, LocalDateTime at) {
+        jdbcTemplate.update("""
+                        INSERT INTO card_subscription_caps (card_id, amount, updated_at) VALUES (?, ?, ?)
+                        ON CONFLICT (card_id) DO UPDATE SET amount = EXCLUDED.amount, updated_at = EXCLUDED.updated_at
+                        """,
+                cardId, amount, Timestamp.valueOf(at));
+    }
+
+    @Override
+    public boolean deleteCap(UUID cardId) {
+        return jdbcTemplate.update("DELETE FROM card_subscription_caps WHERE card_id = ?", cardId) > 0;
+    }
 }

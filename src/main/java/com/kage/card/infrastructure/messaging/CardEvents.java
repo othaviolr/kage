@@ -34,6 +34,12 @@ public final class CardEvents {
     public static final String SUBSCRIPTION_SUMMARY = "card.subscription.summary";
     public static final String SUBSCRIPTION_RESUMED = "card.subscription.resumed";
     public static final String SUBSCRIPTION_SAVINGS = "card.subscription.savings";
+    public static final String SUBSCRIPTION_CAP_EXCEEDED = "card.subscription.cap-exceeded";
+
+    /** @param increase quanto o total do mês subiu (reais); {@code monthlyTotal} o total de agora */
+    public record SubscriptionCapExceededEvent(UUID cardId, UUID subscriptionId, String name, boolean newSubscription,
+                                               BigDecimal increase, BigDecimal monthlyTotal, BigDecimal cap,
+                                               Instant occurredAt) {}
 
     /** @param reason PAUSED ou CANCELLED */
     public record SubscriptionSaved(String name, String reason, BigDecimal amount) {}
