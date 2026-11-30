@@ -291,6 +291,12 @@ public class NotificationEventConsumer {
                 e.organizerName(), e.description(), e.amount(), e.expiresAt()), e.splitId(), messageId);
     }
 
+    @RabbitListener(queues = "notification.pix.split.declined.queue")
+    public void onPixSplitDeclined(InboundEvents.PixSplitPartDeclined e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toAccountOwner(e.accountId(), NotificationType.PIX_SPLIT_DECLINED, NotificationTemplates.pixSplitDeclined(
+                e.name(), e.description(), e.amount(), e.reason(), e.pending()), e.splitId(), messageId);
+    }
+
     @RabbitListener(queues = "notification.pix.split.completed.queue")
     public void onPixSplitCompleted(InboundEvents.PixSplitCompleted e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toAccountOwner(e.accountId(), NotificationType.PIX_SPLIT_COMPLETED,

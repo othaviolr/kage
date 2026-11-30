@@ -22,6 +22,9 @@ public interface PixEventPublisher {
     /** O pedido (ou o lembrete) da parte a quem deve, cliente Kage. Chamar dentro da transação da divisão. */
     void publishSplitPartRequested(PixSplits.PartRequested requested);
 
+    /** Quem deve recusou a parte (aviso a quem organizou). Chamar dentro da transação da recusa. */
+    void publishSplitPartDeclined(PixSplits.PartDeclined declined);
+
     /** Pede ao Account que devolva o valor do estorno de quem recebeu o PIX original para quem pagou. */
     void publishRefundApproved(PixRefund refund, PixTransaction originalTransaction);
 

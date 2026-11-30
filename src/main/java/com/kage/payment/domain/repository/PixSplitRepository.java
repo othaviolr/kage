@@ -21,11 +21,18 @@ public interface PixSplitRepository {
     /**
      * @param remindedAt      a última vez que quem organizou pediu o lembrete desta parte
      * @param debtorAccountId a conta Kage de quem deve esta parte (informado pela chave PIX); nula = só o nome
+     * @param declinedAt      quando quem deve recusou a parte ("não é comigo"); nula = não recusou
+     * @param declineReason   o motivo que ele deu; nulo se não deu
      */
     record Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt,
-                UUID debtorAccountId) {
+                UUID debtorAccountId, LocalDateTime declinedAt, String declineReason) {
         public Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt) {
             this(splitId, position, name, amount, chargeId, remindedAt, null);
+        }
+
+        public Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt,
+                    UUID debtorAccountId) {
+            this(splitId, position, name, amount, chargeId, remindedAt, debtorAccountId, null, null);
         }
     }
 
@@ -52,6 +59,9 @@ public interface PixSplitRepository {
 
     /** @return false se já estava marcada (o aviso já saiu) */
     boolean markCompleted(UUID id, LocalDateTime at);
+
+    /** @return false se a parte já estava recusada */
+    boolean markPartDeclined(UUID splitId, int position, String reason, LocalDateTime at);
 
     void markPartsReminded(UUID splitId, List<Integer> positions, LocalDateTime at);
 

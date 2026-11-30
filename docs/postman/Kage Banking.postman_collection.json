@@ -39477,6 +39477,412 @@
               }
             }
           ]
+        },
+        {
+          "name": "43.39 Recusar a parte do Davi -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Parte não encontrada'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit4Id}}/parts/2/decline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit4Id}}",
+                "parts",
+                "2",
+                "decline"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.40 Recusar a parte já paga -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Você já pagou sua parte'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit4Id}}/parts/1/decline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit4Id}}",
+                "parts",
+                "1",
+                "decline"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.41 Motivo de mais de 100 caracteres -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Motivo com até 100 caracteres'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}/parts/1/decline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}",
+                "parts",
+                "1",
+                "decline"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\",\n  \"reason\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.42 Recusar o café: não é comigo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Recusada', () => { pm.expect(r.status).to.eql('DECLINED'); pm.expect(r.declinedAt).to.be.a('string'); pm.expect(r.amount).to.eql(20); pm.expect(r.organizerName).to.eql('Cliente'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}/parts/1/decline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}",
+                "parts",
+                "1",
+                "decline"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\",\n  \"reason\": \"Não tomei café\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.43 Recusar de novo -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Você já recusou esta parte'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}/parts/1/decline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}",
+                "parts",
+                "1",
+                "decline"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.44 Pagar a parte recusada -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Você recusou esta parte'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}/parts/1/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}",
+                "parts",
+                "1",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "43.45 Quem organizou vê a recusa e o motivo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test('A parte recusada, com o motivo', () => { pm.expect(s.participants[0].status).to.eql('DECLINED'); pm.expect(s.participants[0].declineReason).to.eql('Não tomei café'); pm.expect(s.participants[0].declinedAt).to.be.a('string'); });",
+                  "pm.test('Sai do que falta: ninguém mais deve, nada a receber', () => { pm.expect(s.pending).to.eql(0); pm.expect(s.status).to.eql('CANCELLED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spSplit5Id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spSplit5Id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "43.46 Aviso: o contato recusou a parte",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'PIX_SPLIT_DECLINED');",
+                  "pm.test('Um aviso', () => pm.expect(n.length, 'chega pelo RabbitMQ; se falhar, rode de novo').to.eql(1));",
+                  "pm.test('Texto', () => { pm.expect(n[0].title).to.eql('Bia recusou a parte de \"Café\"'); pm.expect(n[0].message).to.eql('A parte de R$ 20,00 foi cancelada e não conta mais no que falta. Motivo: \"Não tomei café\". Não falta mais ninguém pagar.'); pm.expect(n[0].referenceId).to.eql(pm.collectionVariables.get('spSplit5Id')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{spCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{spCustomerId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "43.47 Na lista do contato: recusada",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().find(x => x.splitId === pm.collectionVariables.get('spSplit5Id'));",
+                  "pm.test('DECLINED', () => { pm.expect(r.status).to.eql('DECLINED'); pm.expect(r.declinedAt).to.be.a('string'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/requests?accountId={{sqAccountId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "accountId",
+                  "value": "{{sqAccountId}}"
+                }
+              ]
+            }
+          }
         }
       ]
     },

@@ -35,6 +35,8 @@ public enum NotificationType {
     PIX_SPLIT_REQUESTED(PIX, false),
     /** Quem organizou lembrou da sua parte que ainda não foi paga. */
     PIX_SPLIT_REMINDER(PIX, false),
+    /** Quem devia uma parte da sua conta dividida recusou ("não é comigo"): a cobrança dela foi cancelada. */
+    PIX_SPLIT_DECLINED(PIX, false),
     PIX_REFUND_SENT(PIX, false),
     PIX_REFUND_RECEIVED(PIX, false),
     PIX_REFUND_FAILED(PIX, true),

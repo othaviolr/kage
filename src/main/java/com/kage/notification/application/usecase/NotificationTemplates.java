@@ -75,6 +75,15 @@ public final class NotificationTemplates {
                 + splitUntil(expiresAt) + ". Pague pelo app, em Divisões.");
     }
 
+    /** Quem devia a parte recusou: a cobrança dela foi cancelada; quanto ainda falta receber das outras. */
+    public static Text pixSplitDeclined(String name, String description, BigDecimal amount, String reason, BigDecimal pending) {
+        String why = reason == null || reason.isBlank() ? "" : " Motivo: \"" + reason + "\".";
+        String rest = pending == null || pending.signum() == 0 ? " Não falta mais ninguém pagar."
+                : " Ainda falta receber " + money(pending) + " das outras partes.";
+        return new Text(name + " recusou a parte de \"" + description + "\"", "A parte de " + money(amount)
+                + " foi cancelada e não conta mais no que falta." + why + rest);
+    }
+
     private static String splitUntil(java.time.LocalDateTime expiresAt) {
         return expiresAt == null ? "" : " (vale até " + expiresAt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM")) + ")";
     }

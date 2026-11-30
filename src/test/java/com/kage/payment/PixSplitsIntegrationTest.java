@@ -162,6 +162,104 @@ class PixSplitsIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void recusarAParte_cancelaACobranca_saiDoQueFalta_eQuemOrganizouEAvisado() {
+        Organizer o = organizer();
+        Contact bia = contact();
+        Contact caio = contact();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Churrasco", new BigDecimal("90"), false, null,
+                List.of(new BillSplitPolicy.Participant("Bia", null, bia.key()),
+                        new BillSplitPolicy.Participant("Caio", null, caio.key()), p("Davi")));
+        UUID caioCharge = split.participants().get(1).chargeId();
+
+        // só quem deve recusa a própria parte; motivo com limite
+        assertThatThrownBy(() -> pixSplits.decline(split.id(), 2, bia.accountId(), null))
+                .isInstanceOf(NotFoundException.class).hasMessage("Parte não encontrada");
+        assertThatThrownBy(() -> pixSplits.decline(split.id(), 3, bia.accountId(), null))
+                .isInstanceOf(NotFoundException.class).hasMessage("Parte não encontrada");
+        assertThatThrownBy(() -> pixSplits.decline(split.id(), 2, caio.accountId(), "x".repeat(101)))
+                .isInstanceOf(ValidationException.class).hasMessage("Motivo com até 100 caracteres");
+
+        PixSplits.Request declined = pixSplits.decline(split.id(), 2, caio.accountId(), "  Não fui   ao churrasco ");
+        assertThat(declined.status()).isEqualTo("DECLINED");
+        assertThat(declined.declinedAt()).isNotNull();
+        assertThat(declined.organizerName()).isEqualTo("Cliente");
+        assertThat(pixCharges.get(caioCharge).status()).isEqualTo("CANCELLED"); // o código não paga mais
+        assertThatThrownBy(() -> pixSplits.decline(split.id(), 2, caio.accountId(), null))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Você já recusou esta parte");
+        assertThatThrownBy(() -> pixSplits.codeToPay(split.id(), 2, caio.accountId()))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Você recusou esta parte");
+        assertThat(pixSplits.requestsOf(caio.accountId())).singleElement().satisfies(r -> {
+            assertThat(r.status()).isEqualTo("DECLINED");
+            assertThat(r.declinedAt()).isEqualTo(declined.declinedAt());
+        });
+
+        // quem organizou vê a recusa e o motivo; a parte sai do que falta
+        PixSplits.SplitView after = pixSplits.get(split.id());
+        assertThat(after.status()).isEqualTo("OPEN");
+        assertThat(after.pending()).isEqualByComparingTo("60.00");
+        assertThat(after.participants().get(1)).satisfies(part -> {
+            assertThat(part.status()).isEqualTo("DECLINED");
+            assertThat(part.declineReason()).isEqualTo("Não fui ao churrasco");
+            assertThat(part.declinedAt()).isEqualTo(declined.declinedAt());
+        });
+        await(o.customerId(), "PIX_SPLIT_DECLINED", 1);
+        assertThat(notifications(o.customerId(), "PIX_SPLIT_DECLINED")).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Caio recusou a parte de \"Churrasco\"");
+            assertThat(n.message()).isEqualTo("A parte de R$ 30,00 foi cancelada e não conta mais no que falta. "
+                    + "Motivo: \"Não fui ao churrasco\". Ainda falta receber R$ 60,00 das outras partes.");
+            assertThat(n.referenceId()).isEqualTo(split.id());
+        });
+        // o lembrete não vai para quem recusou
+        assertThat(pixSplits.remind(split.id()).reminders()).extracting(PixSplits.Reminder::name).containsExactly("Bia", "Davi");
+
+        // os outros pagam: quitada, e o aviso conta só quem pagou
+        pixCopyPaste.pay(bia.accountId(), pixSplits.codeToPay(split.id(), 1, bia.accountId()), null, null);
+        pay(split.participants().get(2).pixCopyPaste());
+        await(o.customerId(), "PIX_SPLIT_COMPLETED", 1);
+        assertThat(notifications(o.customerId(), "PIX_SPLIT_COMPLETED")).singleElement().satisfies(n ->
+                assertThat(n.message()).isEqualTo("As 2 pessoas pagaram suas partes de \"Churrasco\": R$ 60,00 recebidos."));
+        PixSplits.SplitView done = pixSplits.get(split.id());
+        assertThat(done.status()).isEqualTo("COMPLETED");
+        assertThat(done.pending()).isEqualByComparingTo("0");
+        assertThat(done.received()).isEqualByComparingTo("60.00");
+        assertThatThrownBy(() -> pixSplits.decline(split.id(), 1, bia.accountId(), null))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Você já pagou sua parte");
+    }
+
+    @Test
+    void recusarAUltimaQueFaltava_quitaADivisao() {
+        Organizer o = organizer();
+        Contact bia = contact();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Pizza", new BigDecimal("60"), false, null,
+                List.of(p("Ana"), new BillSplitPolicy.Participant("Bia", null, bia.key())));
+        pay(split.participants().get(0).pixCopyPaste());
+
+        pixSplits.decline(split.id(), 2, bia.accountId(), null);
+        PixSplits.SplitView done = pixSplits.get(split.id());
+        assertThat(done.status()).isEqualTo("COMPLETED");
+        assertThat(done.completedAt()).isNotNull();
+        await(o.customerId(), "PIX_SPLIT_DECLINED", 1);
+        assertThat(notifications(o.customerId(), "PIX_SPLIT_DECLINED")).singleElement().satisfies(n ->
+                assertThat(n.message()).isEqualTo("A parte de R$ 30,00 foi cancelada e não conta mais no que falta. "
+                        + "Não falta mais ninguém pagar."));
+        assertThatThrownBy(() -> pixSplits.cancel(split.id()))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("Todos já pagaram sua parte");
+    }
+
+    @Test
+    void recusarParteDeDivisaoCancelada_naoDa() {
+        Organizer o = organizer();
+        Contact bia = contact();
+        PixSplits.SplitView split = pixSplits.create(o.accountId(), o.key(), "Pizza", new BigDecimal("60"), false, null,
+                List.of(p("Ana"), new BillSplitPolicy.Participant("Bia", null, bia.key())));
+        pixSplits.cancel(split.id());
+        assertThatThrownBy(() -> pixSplits.decline(split.id(), 2, bia.accountId(), null))
+                .isInstanceOf(BusinessRuleException.class).hasMessage("A divisão foi cancelada");
+        assertThatThrownBy(() -> pixSplits.decline(UUID.randomUUID(), 2, bia.accountId(), null))
+                .isInstanceOf(NotFoundException.class).hasMessage("Divisão não encontrada");
+    }
+
+    @Test
     void contatoKage_chaveDeForaSuaOuRepetida_naoCriaNada() {
         Organizer o = organizer();
         Contact bia = contact();

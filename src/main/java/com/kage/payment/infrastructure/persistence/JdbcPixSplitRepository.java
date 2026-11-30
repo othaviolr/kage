@@ -24,9 +24,10 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
 
     private static final RowMapper<Part> PART = (rs, n) -> new Part(rs.getObject("split_id", UUID.class),
             rs.getInt("position"), rs.getString("name"), rs.getBigDecimal("amount"), rs.getObject("charge_id", UUID.class),
-            time(rs.getTimestamp("reminded_at")), rs.getObject("debtor_account_id", UUID.class));
+            time(rs.getTimestamp("reminded_at")), rs.getObject("debtor_account_id", UUID.class),
+            time(rs.getTimestamp("declined_at")), rs.getString("decline_reason"));
     private static final String PART_COLUMNS = "p.split_id, p.position, p.name, p.amount, p.charge_id, p.reminded_at, "
-            + "p.debtor_account_id";
+            + "p.debtor_account_id, p.declined_at, p.decline_reason";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -90,6 +91,12 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
     public boolean markCompleted(UUID id, LocalDateTime at) {
         return jdbcTemplate.update("UPDATE pix_splits SET completed_at = ? WHERE id = ? AND completed_at IS NULL",
                 Timestamp.valueOf(at), id) > 0;
+    }
+
+    @Override
+    public boolean markPartDeclined(UUID splitId, int position, String reason, LocalDateTime at) {
+        return jdbcTemplate.update("UPDATE pix_split_parts SET declined_at = ?, decline_reason = ? "
+                + "WHERE split_id = ? AND position = ? AND declined_at IS NULL", Timestamp.valueOf(at), reason, splitId, position) > 0;
     }
 
     @Override
