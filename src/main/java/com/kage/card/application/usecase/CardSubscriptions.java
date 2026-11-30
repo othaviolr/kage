@@ -341,22 +341,15 @@ public class CardSubscriptions {
         LocalDate today = DomainTime.today();
         int y = year == null ? today.getYear() : year;
         if (y < 2000 || y > today.getYear() + 1) throw new ValidationException("Ano inválido: " + y);
-        Map<String, List<SubscriptionSavingsPolicy.Block>> blocks = savingsBlocks(cardId);
-        Map<UUID, UUID> paidWith = paidWith(cardId);
-        List<SubscriptionPolicy.Charge> all = charges(cardId);
-        Set<String> dismissed = dismissals.findByCardId(cardId);
         Map<String, String> names = dismissals.namesOf(cardId);
         BigDecimal pausing = BigDecimal.ZERO;
         BigDecimal cancelling = BigDecimal.ZERO;
         BigDecimal upcoming = BigDecimal.ZERO;
         BigDecimal allTime = BigDecimal.ZERO;
         List<SavingsItem> items = new ArrayList<>();
-        for (SubscriptionPolicy.Detected d : detectAll(cardId)) {
-            if (dismissed.contains(d.key()) || !blocks.containsKey(d.key())) continue;
-            List<SubscriptionPolicy.Charge> sameMerchant = all.stream()
-                    .filter(c -> d.key().equals(SubscriptionPolicy.merchantKey(c.description()))).toList();
-            List<SubscriptionSavingsPolicy.Skipped> skipped = SubscriptionSavingsPolicy.skipped(sameMerchant,
-                    blocks.get(d.key()), paidWith, today);
+        for (SkippedOf of : skippedAll(cardId, today)) {
+            SubscriptionPolicy.Detected d = of.detected();
+            List<SubscriptionSavingsPolicy.Skipped> skipped = of.skipped();
             BigDecimal saved = BigDecimal.ZERO;
             BigDecimal coming = BigDecimal.ZERO;
             int count = 0;
@@ -384,6 +377,78 @@ public class CardSubscriptions {
         BigDecimal saved = pausing.add(cancelling);
         return new Savings(cardId, y, saved, pausing, cancelling, upcoming, allTime,
                 savingsMessage(y, pausing, cancelling, upcoming), List.copyOf(items));
+    }
+
+    private record SkippedOf(SubscriptionPolicy.Detected detected, List<SubscriptionSavingsPolicy.Skipped> skipped) {}
+
+    /** As cobranças que não vieram de cada assinatura (sem as dispensadas), vendo o calendário até {@code today}. */
+    private List<SkippedOf> skippedAll(UUID cardId, LocalDate today) {
+        Map<String, List<SubscriptionSavingsPolicy.Block>> blocks = savingsBlocks(cardId);
+        if (blocks.isEmpty()) return List.of();
+        Map<UUID, UUID> paidWith = paidWith(cardId);
+        List<SubscriptionPolicy.Charge> all = charges(cardId);
+        Set<String> dismissed = dismissals.findByCardId(cardId);
+        List<SkippedOf> result = new ArrayList<>();
+        for (SubscriptionPolicy.Detected d : detectAll(cardId)) {
+            if (dismissed.contains(d.key()) || !blocks.containsKey(d.key())) continue;
+            List<SubscriptionPolicy.Charge> sameMerchant = all.stream()
+                    .filter(c -> d.key().equals(SubscriptionPolicy.merchantKey(c.description()))).toList();
+            List<SubscriptionSavingsPolicy.Skipped> skipped = SubscriptionSavingsPolicy.skipped(sameMerchant,
+                    blocks.get(d.key()), paidWith, today);
+            if (!skipped.isEmpty()) result.add(new SkippedOf(d, skipped));
+        }
+        return result;
+    }
+
+    /**
+     * Uma assinatura que não cobrou nesta fatura.
+     *
+     * @param reason PAUSED ou CANCELLED
+     */
+    public record SavedOnInvoice(String name, String reason, BigDecimal amount) {}
+
+    /**
+     * Economia de uma fatura que fechou: as cobranças que não vieram no período dela.
+     *
+     * @param savedInYear o que já economizou no ano da fatura, até o fechamento
+     */
+    public record InvoiceSavings(UUID cardId, String referenceMonth, BigDecimal saved, List<SavedOnInvoice> subscriptions,
+                                 int year, BigDecimal savedInYear) {}
+
+    /**
+     * Fatura fechou: quanto deixou de pagar nela pausando e cancelando assinaturas — as cobranças esperadas
+     * entre o fechamento anterior (exclusive) e este (inclusive). Sem economia, não avisa. Chamar na
+     * transação do fechamento (o aviso sai uma vez, com a fatura fechada).
+     */
+    public Optional<InvoiceSavings> savingsOnInvoice(UUID cardId, Invoice invoice) {
+        LocalDate closing = invoice.getClosingDate();
+        LocalDate previous = invoiceRepository.findByCardIdAndReferenceMonth(cardId, invoice.getReferenceMonth().minusMonths(1))
+                .map(Invoice::getClosingDate).orElse(closing.minusMonths(1));
+        Map<String, String> names = dismissals.namesOf(cardId);
+        BigDecimal saved = BigDecimal.ZERO;
+        BigDecimal inYear = BigDecimal.ZERO;
+        List<SavedOnInvoice> items = new ArrayList<>();
+        for (SkippedOf of : skippedAll(cardId, closing)) {
+            BigDecimal here = BigDecimal.ZERO;
+            SubscriptionSavingsPolicy.Reason reason = null;
+            for (SubscriptionSavingsPolicy.Skipped s : of.skipped()) {
+                if (s.upcoming()) continue;
+                if (s.date().getYear() == closing.getYear()) inYear = inYear.add(s.amount());
+                if (s.date().isAfter(previous) && !s.date().isAfter(closing)) {
+                    here = here.add(s.amount());
+                    reason = s.reason();
+                }
+            }
+            if (reason == null) continue;
+            saved = saved.add(here);
+            items.add(new SavedOnInvoice(names.getOrDefault(of.detected().key(), of.detected().name()), reason.name(), here));
+        }
+        if (items.isEmpty()) return Optional.empty();
+        items.sort(Comparator.comparing(SavedOnInvoice::amount, Comparator.reverseOrder()).thenComparing(SavedOnInvoice::name));
+        InvoiceSavings result = new InvoiceSavings(cardId, invoice.getReferenceMonth().toString(), saved, List.copyOf(items),
+                closing.getYear(), inYear);
+        eventPublisher.publishSubscriptionSavings(result);
+        return Optional.of(result);
     }
 
     static String savingsMessage(int year, BigDecimal pausing, BigDecimal cancelling, BigDecimal upcoming) {

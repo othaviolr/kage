@@ -37552,6 +37552,42 @@
               ]
             }
           }
+        },
+        {
+          "name": "42.76 Fechamentos sem cobrança pulada não avisam economia",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_SAVINGS');",
+                  "pm.test('As faturas de 2036 fecharam, mas nenhuma cobrança deixou de vir nelas (as pausas da coleção são de hoje): sem aviso', () => pm.expect(n.length).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{asCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{asCustomerId}}"
+                }
+              ]
+            }
+          }
         }
       ]
     },

@@ -125,6 +125,13 @@ public final class InboundEvents {
                                       java.util.List<String> missing) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record SubscriptionSaved(String name, String reason, BigDecimal amount) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record SubscriptionSavings(UUID cardId, String referenceMonth, BigDecimal saved,
+                                      java.util.List<SubscriptionSaved> subscriptions, int year, BigDecimal savedInYear) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record LimitOffered(UUID cardId, UUID offerId, BigDecimal offeredLimit, java.time.LocalDateTime expiresAt) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)

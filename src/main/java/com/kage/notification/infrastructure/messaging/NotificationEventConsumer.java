@@ -245,6 +245,14 @@ public class NotificationEventConsumer {
                 NotificationTemplates.subscriptionResumed(e.name()), e.subscriptionId(), messageId);
     }
 
+    @RabbitListener(queues = "notification.card.subscription.savings.queue")
+    public void onSubscriptionSavings(InboundEvents.SubscriptionSavings e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toCardOwner(e.cardId(), NotificationType.CARD_SUBSCRIPTION_SAVINGS, NotificationTemplates.subscriptionSavings(
+                e.referenceMonth(), e.saved(), e.subscriptions() == null ? java.util.List.of() : e.subscriptions().stream()
+                        .map(s -> new NotificationTemplates.Saved(s.name(), "CANCELLED".equals(s.reason()), s.amount())).toList(),
+                e.year(), e.savedInYear()), null, messageId);
+    }
+
     @RabbitListener(queues = "notification.card.subscription.summary.queue")
     public void onSubscriptionSummary(InboundEvents.SubscriptionSummary e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toCardOwner(e.cardId(), NotificationType.CARD_SUBSCRIPTION_SUMMARY, NotificationTemplates.subscriptionSummary(

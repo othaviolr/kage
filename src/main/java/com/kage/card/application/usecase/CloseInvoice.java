@@ -99,7 +99,10 @@ public class CloseInvoice {
         Invoice saved = invoiceRepository.save(invoice);
         if (rolled || credited) cardRepository.save(card);
         eventPublisher.publishInvoiceClosed(saved);
-        if (subscriptions != null) subscriptions.afterInvoiceClosed(card.getId(), saved);
+        if (subscriptions != null) {
+            subscriptions.afterInvoiceClosed(card.getId(), saved);
+            subscriptions.savingsOnInvoice(card.getId(), saved);
+        }
 
         return new Output(saved.getId(), saved.getCardId(), saved.getReferenceMonth().toString(),
                 saved.getStatus().name(), saved.total().amount(), saved.getClosingDate(), saved.getDueDate());

@@ -331,6 +331,54 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void faturaFechou_avisaQuantoEconomizouNela_comOTotalDoAno() {
+        String type = "CARD_SUBSCRIPTION_SAVINGS";
+        Setup s = card();
+        buy(s.cardId(), "Spotify", "21.90", d(1, 10));
+        buy(s.cardId(), "Netflix", "39.90", d(1, 15));
+        buy(s.cardId(), "Spotify", "21.90", d(2, 10));
+        buy(s.cardId(), "Netflix", "39.90", d(2, 15));
+        UUID netflix = named(s.cardId(), "Netflix").id();
+        UUID spotify = named(s.cardId(), "Spotify").id();
+        today(d(2, 20));
+        VirtualCards.Details netflixVirtual = cardSubscriptions.createVirtualCard(s.cardId(), netflix);
+        VirtualCards.Details spotifyVirtual = cardSubscriptions.createVirtualCard(s.cardId(), spotify);
+        buyWithVirtual(s.cardId(), "Spotify", "21.90", d(3, 10), spotifyVirtual.number());
+        buyWithVirtual(s.cardId(), "Netflix", "39.90", d(3, 15), netflixVirtual.number());
+        today(d(3, 20));
+        cardSubscriptions.deleteVirtualCard(s.cardId(), spotify); // cancelou: 10/04, 10/05... não vêm
+        cardSubscriptions.pause(s.cardId(), netflix, d(5, 20));   // pausou: 15/04 e 15/05 não vêm
+        buy(s.cardId(), "Mercado", "100.00", d(3, 21));
+        buy(s.cardId(), "Mercado", "100.00", d(4, 21));
+
+        for (String month : List.of("2035-02", "2035-03")) {
+            today(LocalDate.parse(month + "-11"));
+            closeInvoice.execute(new CloseInvoice.Input(s.cardId(), month));
+        }
+        // de 11/03 a 10/04: só o Spotify deixou de cobrar
+        today(d(4, 11));
+        closeInvoice.execute(new CloseInvoice.Input(s.cardId(), "2035-04"));
+        await(s.customerId(), type, 1);
+        assertThat(notifications(s.customerId(), type)).singleElement().satisfies(n -> {
+            assertThat(n.title()).isEqualTo("Você economizou R$ 21,90 com assinaturas na fatura de 04/2035");
+            assertThat(n.message()).isEqualTo("Não cobrou nesta fatura: Spotify (cancelada, R$ 21,90).");
+        });
+
+        // de 11/04 a 10/05: os dois, e o total do ano
+        today(d(5, 11));
+        closeInvoice.execute(new CloseInvoice.Input(s.cardId(), "2035-05"));
+        await(s.customerId(), type, 2);
+        assertThat(notifications(s.customerId(), type)).filteredOn(n -> n.title().contains("05/2035")).singleElement()
+                .satisfies(n -> {
+                    assertThat(n.title()).isEqualTo("Você economizou R$ 61,80 com assinaturas na fatura de 05/2035");
+                    assertThat(n.message()).isEqualTo("Não cobraram nesta fatura: Netflix (pausada, R$ 39,90) e "
+                            + "Spotify (cancelada, R$ 21,90). Em 2035, você já economizou R$ 83,70.");
+                });
+        sleep(Duration.ofMillis(500));
+        assertThat(notifications(s.customerId(), type)).hasSize(2); // as de fevereiro e março não avisaram
+    }
+
+    @Test
     void faturaFechou_resumoDasAssinaturas_quantoMudouEQuaisNaoVieram() {
         Setup s = card(); // fecha dia 10: a fatura de fevereiro vai de 11/01 a 10/02
         String summary = "CARD_SUBSCRIPTION_SUMMARY";
