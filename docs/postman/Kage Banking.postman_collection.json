@@ -40879,7 +40879,8 @@
                   "const r = pm.response.json();",
                   "pm.collectionVariables.set('spRecurId', r.id);",
                   "pm.collectionVariables.set('spRecurNext', r.nextRunOn);",
-                  "pm.test('Campos', () => pm.expect(Object.keys(r)).to.eql(['id', 'accountId', 'pixKey', 'description', 'total', 'includeMe', 'dayOfMonth', 'validForDays', 'status', 'nextRunOn', 'createdAt', 'stoppedAt', 'participants', 'months']));",
+                  "pm.test('Campos', () => pm.expect(Object.keys(r)).to.eql(['id', 'accountId', 'pixKey', 'description', 'total', 'includeMe', 'dayOfMonth', 'validForDays', 'status', 'nextRunOn', 'createdAt', 'updatedAt', 'stoppedAt', 'participants', 'months']));",
+                  "pm.test('Nunca editada', () => pm.expect(r.updatedAt).to.eql(null));",
                   "pm.test('Ativa, no dia escolhido', () => { pm.expect(r.status).to.eql('ACTIVE'); pm.expect(r.dayOfMonth).to.eql(Number(pm.collectionVariables.get('spRecurDay'))); pm.expect(r.validForDays).to.eql(5); pm.expect(Number(r.nextRunOn.slice(8, 10))).to.eql(r.dayOfMonth); });",
                   "pm.test('O dia não é hoje: nenhum mês ainda', () => pm.expect(r.months).to.eql([]));",
                   "pm.test('Como foram informados', () => { pm.expect(r.participants[0].pixKey).to.eql(pm.collectionVariables.get('sqPixKey')); pm.expect(r.participants[0].name).to.eql(null); pm.expect(r.participants[1].name).to.eql('Davi'); });"
@@ -41257,7 +41258,218 @@
           ]
         },
         {
-          "name": "43.68 Parar o aluguel",
+          "name": "43.68 Editar sem dizer o quê -> 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{spRecurId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{spRecurId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Informe o que mudar na divisão recorrente'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.69 Editar para o dia 29 -> 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{spRecurId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{spRecurId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dayOfMonth\": 29\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Dia do mês de 1 a 28'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.70 Reajuste do aluguel: 120, e a Eva no lugar do Davi",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{spRecurId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{spRecurId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"total\": 120,\n  \"participants\": [\n    {\n      \"pixKey\": \"{{sqPixKey}}\"\n    },\n    {\n      \"name\": \"Eva\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.collectionVariables.set('spRecurNext2', r.nextRunOn);",
+                  "pm.test('Total e pessoas novas', () => { pm.expect(r.total).to.eql(120); pm.expect(r.participants.map(p => p.name)).to.eql([null, 'Eva']); pm.expect(r.updatedAt).to.be.a('string'); });",
+                  "pm.test('O dia não mudou: a próxima continua no mês seguinte', () => { pm.expect(r.nextRunOn > pm.collectionVariables.get('spRecurNext')).to.eql(true); pm.expect(r.dayOfMonth).to.eql(Number(pm.collectionVariables.get('spRecurDay'))); });",
+                  "pm.test('O mês que já saiu continua como estava', () => { pm.expect(r.months.length).to.eql(1); pm.expect(r.months[0].participants[1].name).to.eql('Davi'); pm.expect(r.months[0].pending).to.eql(30); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.71 Gerar o mês seguinte (backoffice)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/pix-splits/recurring/run?date={{spRecurNext2}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "pix-splits",
+                "recurring",
+                "run"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "{{spRecurNext2}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Gerou', () => pm.expect(pm.response.json().created).to.be.at.least(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.72 O mês seguinte já saiu com o reajuste e a Eva",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{spRecurId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{spRecurId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const m = r.months[0];",
+                  "pm.test('Dois meses', () => { pm.expect(r.months.length).to.eql(2); pm.expect(m.period).to.eql(pm.collectionVariables.get('spRecurNext2').slice(0, 7)); });",
+                  "pm.test('40 de cada um', () => { pm.expect(m.participants.map(p => p.name)[1]).to.eql('Eva'); pm.expect(m.participants.map(p => p.amount)).to.eql([40, 40]); pm.expect(m.pending).to.eql(80); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.73 Parar o aluguel",
           "request": {
             "method": "DELETE",
             "header": [],
@@ -41282,14 +41494,14 @@
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
                   "const r = pm.response.json();",
-                  "pm.test('Parada, com o histórico', () => { pm.expect(r.status).to.eql('STOPPED'); pm.expect(r.nextRunOn).to.eql(null); pm.expect(r.stoppedAt).to.be.a('string'); pm.expect(r.months.length).to.eql(1); });"
+                  "pm.test('Parada, com o histórico', () => { pm.expect(r.status).to.eql('STOPPED'); pm.expect(r.nextRunOn).to.eql(null); pm.expect(r.stoppedAt).to.be.a('string'); pm.expect(r.months.length).to.eql(2); });"
                 ]
               }
             }
           ]
         },
         {
-          "name": "43.69 Parar de novo -> 422",
+          "name": "43.74 Parar de novo -> 422",
           "request": {
             "method": "DELETE",
             "header": [],
@@ -41320,7 +41532,52 @@
           ]
         },
         {
-          "name": "43.70 Divisão recorrente que não existe -> 404",
+          "name": "43.75 Editar a parada -> 422",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{spRecurId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{spRecurId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"total\": 150\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('A divisão recorrente foi parada'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.76 Divisão recorrente que não existe -> 404",
           "request": {
             "method": "GET",
             "header": [],

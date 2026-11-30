@@ -62,12 +62,26 @@ public class PixRecurringSplits {
     /**
      * @param status    ACTIVE ou STOPPED
      * @param nextRunOn o dia da próxima divisão; nulo se parada
+     * @param updatedAt a última edição; nula = nunca foi editada
      * @param months    os meses gerados, do mais recente para o mais antigo
      */
     public record RecurringView(UUID id, UUID accountId, String pixKey, String description, BigDecimal total,
                                 boolean includeMe, int dayOfMonth, int validForDays, String status, LocalDate nextRunOn,
-                                LocalDateTime createdAt, LocalDateTime stoppedAt, List<ParticipantView> participants,
-                                List<Month> months) {}
+                                LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime stoppedAt,
+                                List<ParticipantView> participants, List<Month> months) {}
+
+    /**
+     * O que mudar numa divisão recorrente: cada campo nulo fica como está; {@code participants} troca a lista
+     * inteira (as mesmas regras da criação).
+     */
+    public record Changes(String pixKey, String description, BigDecimal total, Boolean includeMe, Integer dayOfMonth,
+                          Integer validForDays, List<BillSplitPolicy.Participant> participants) {
+
+        boolean isEmpty() {
+            return pixKey == null && description == null && total == null && includeMe == null && dayOfMonth == null
+                    && validForDays == null && participants == null;
+        }
+    }
 
     /** O aviso para quem organizou: a divisão do mês saiu. {@code kageContacts} já receberam o pedido no app. */
     public record MonthCreated(UUID recurringId, UUID splitId, UUID accountId, String description, List<String> names,
@@ -102,30 +116,83 @@ public class PixRecurringSplits {
     @Transactional
     public RecurringView create(UUID accountId, String pixKey, String description, BigDecimal total, Boolean includeMe,
                                 Integer dayOfMonth, Integer validForDays, List<BillSplitPolicy.Participant> participants) {
+        if (dayOfMonth == null) throw new ValidationException("Informe o dia do mês da divisão (dayOfMonth)");
+        String what = checked(accountId, pixKey, description, total, includeMe, dayOfMonth,
+                validForDays == null ? DEFAULT_VALID_DAYS : validForDays, participants);
+        LocalDate today = DomainTime.today();
+        UUID id = UUID.randomUUID();
+        LocalDate first = onOrAfter(today, dayOfMonth);
+        repository.insert(new Recurring(id, accountId, pixKey.strip(), what, total, includeMe == null || includeMe,
+                dayOfMonth, validForDays == null ? DEFAULT_VALID_DAYS : validForDays, first, DomainTime.now(), null),
+                numbered(participants));
+        if (first.equals(today)) generate(id, today);
+        return view(find(id));
+    }
+
+    /**
+     * Muda a divisão recorrente a partir da próxima divisão gerada (o aluguel reajustou, alguém saiu da
+     * república): as já geradas ficam como estão. Tudo é conferido de novo, como na criação. Mudar o dia
+     * remarca a próxima para o novo dia — no mês que ainda não teve divisão; se o novo dia é hoje, ela sai na
+     * hora.
+     */
+    @Transactional
+    public RecurringView update(UUID id, Changes changes) {
+        if (changes == null || changes.isEmpty()) throw new ValidationException("Informe o que mudar na divisão recorrente");
+        Recurring r = repository.findByIdForUpdate(id)
+                .orElseThrow(() -> new NotFoundException("Divisão recorrente não encontrada"));
+        if (r.stoppedAt() != null) throw new BusinessRuleException("A divisão recorrente foi parada");
+        String pixKey = changes.pixKey() != null ? changes.pixKey() : r.pixKey();
+        BigDecimal total = changes.total() != null ? changes.total() : r.total();
+        boolean includeMe = changes.includeMe() != null ? changes.includeMe() : r.includeMe();
+        int day = changes.dayOfMonth() != null ? changes.dayOfMonth() : r.dayOfMonth();
+        int days = changes.validForDays() != null ? changes.validForDays() : r.validForDays();
+        List<BillSplitPolicy.Participant> participants = changes.participants() != null ? changes.participants()
+                : repository.participantsOf(id).stream()
+                .map(p -> new BillSplitPolicy.Participant(p.name(), p.amount(), p.pixKey())).toList();
+        String what = checked(r.accountId(), pixKey, changes.description() != null ? changes.description() : r.description(),
+                total, includeMe, day, days, participants);
+
+        LocalDate today = DomainTime.today();
+        LocalDate next = r.nextRunOn();
+        if (day != r.dayOfMonth()) {
+            next = onOrAfter(today, day);
+            // o mês que já teve divisão (ou a tentativa) não ganha outra: a próxima vai para o seguinte
+            java.util.Set<String> done = new java.util.HashSet<>();
+            repository.runsOf(id).forEach(run -> done.add(run.period()));
+            if (done.contains(YearMonth.from(next).toString())) next = next.plusMonths(1);
+        }
+        repository.update(new Recurring(id, r.accountId(), pixKey.strip(), what, total, includeMe, day, days, next,
+                r.createdAt(), null, DomainTime.now()));
+        if (changes.participants() != null) repository.replaceParticipants(id, numbered(participants));
+        if (next.equals(today)) generate(id, today);
+        return view(find(id));
+    }
+
+    /** Confere a configuração (as regras da divisão comum, com a descrição de um mês) e devolve a descrição limpa. */
+    private String checked(UUID accountId, String pixKey, String description, BigDecimal total, Boolean includeMe,
+                           int dayOfMonth, int validForDays, List<BillSplitPolicy.Participant> participants) {
         if (description == null || description.isBlank()) throw new ValidationException("Informe o que está sendo dividido");
         String what = description.strip().replaceAll("\\s+", " ");
         if (what.length() > MAX_DESCRIPTION) {
             throw new ValidationException("Descrição com até " + MAX_DESCRIPTION + " caracteres");
         }
-        if (dayOfMonth == null) throw new ValidationException("Informe o dia do mês da divisão (dayOfMonth)");
         if (dayOfMonth < 1 || dayOfMonth > MAX_DAY) throw new ValidationException("Dia do mês de 1 a " + MAX_DAY);
-        int days = validForDays == null ? DEFAULT_VALID_DAYS : validForDays;
-        if (days < 1 || days > MAX_VALID_DAYS) throw new ValidationException("Validade de 1 a " + MAX_VALID_DAYS + " dias");
-        LocalDate today = DomainTime.today();
+        if (validForDays < 1 || validForDays > MAX_VALID_DAYS) {
+            throw new ValidationException("Validade de 1 a " + MAX_VALID_DAYS + " dias");
+        }
         // a descrição de cada mês leva o mês ("Aluguel 12/2026"): confere já com ela
-        pixSplits.validate(accountId, pixKey, monthly(what, YearMonth.from(today)), total, includeMe, participants);
+        pixSplits.validate(accountId, pixKey, monthly(what, YearMonth.from(DomainTime.today())), total, includeMe,
+                participants);
+        return what;
+    }
 
-        UUID id = UUID.randomUUID();
+    private static List<Participant> numbered(List<BillSplitPolicy.Participant> participants) {
         List<Participant> people = new ArrayList<>();
         for (int i = 0; i < participants.size(); i++) {
             BillSplitPolicy.Participant p = participants.get(i);
             people.add(new Participant(i + 1, blankToNull(p.name()), p.amount(), blankToNull(p.pixKey())));
         }
-        LocalDate first = onOrAfter(today, dayOfMonth);
-        repository.insert(new Recurring(id, accountId, pixKey.strip(), what, total, includeMe == null || includeMe,
-                dayOfMonth, days, first, DomainTime.now(), null), people);
-        if (first.equals(today)) generate(id, today);
-        return view(find(id));
+        return people;
     }
 
     public List<RecurringView> list(UUID accountId) {
@@ -248,7 +315,7 @@ public class PixRecurringSplits {
         boolean stopped = r.stoppedAt() != null;
         return new RecurringView(r.id(), r.accountId(), r.pixKey(), r.description(), r.total(), r.includeMe(),
                 r.dayOfMonth(), r.validForDays(), stopped ? "STOPPED" : "ACTIVE", stopped ? null : r.nextRunOn(),
-                r.createdAt(), r.stoppedAt(), people, List.copyOf(months));
+                r.createdAt(), r.updatedAt(), r.stoppedAt(), people, List.copyOf(months));
     }
 
     private Recurring find(UUID id) {
