@@ -636,10 +636,25 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
         assertThat(notifications(s.customerId(), capType)).singleElement().satisfies(n -> {
             assertThat(n.title()).isEqualTo("Assinaturas acima do teto");
             assertThat(n.message()).isEqualTo("Com o reajuste de Netflix (+R$ 10,00 por mês), suas assinaturas passaram "
-                    + "do teto de R$ 100,00: somam R$ 101,80 por mês, R$ 1,80 acima. Veja no app quais dá para pausar ou "
-                    + "cancelar.");
+                    + "do teto de R$ 100,00: somam R$ 101,80 por mês, R$ 1,80 acima. Sem Spotify (R$ 21,90 por mês), o "
+                    + "total volta para R$ 79,90, dentro do teto: pause pelo cartão virtual exclusivo dela ou cancele com "
+                    + "o estabelecimento.");
         });
-        assertThat(cardSubscriptions.cap(s.cardId()).status()).isEqualTo("EXCEEDED");
+        // a sugestão: a mais barata que basta (Spotify 21,90 cobre os 1,80; o Clube, 30,00, também, mas custa mais)
+        CardSubscriptions.Cap exceeded = cardSubscriptions.cap(s.cardId());
+        assertThat(exceeded.status()).isEqualTo("EXCEEDED");
+        UUID spotify = named(s.cardId(), "Spotify").id();
+        assertThat(exceeded.suggestion()).satisfies(sg -> {
+            assertThat(sg.subscriptionId()).isEqualTo(spotify);
+            assertThat(sg.name()).isEqualTo("Spotify");
+            assertThat(sg.monthlyCost()).isEqualByComparingTo("21.90");
+            assertThat(sg.totalAfter()).isEqualByComparingTo("79.90");
+            assertThat(sg.withinCap()).isTrue();
+            assertThat(sg.canPause()).isFalse();
+        });
+        // com o virtual exclusivo, dá para pausar pelo app
+        cardSubscriptions.createVirtualCard(s.cardId(), spotify);
+        assertThat(cardSubscriptions.cap(s.cardId()).suggestion().canPause()).isTrue();
 
         // já acima, uma assinatura nova avisa de novo
         buy(s.cardId(), "Academia", "99.90", d(2, 25));
@@ -647,7 +662,9 @@ class CardSubscriptionIntegrationTest extends AbstractIntegrationTest {
         await(s.customerId(), capType, 2);
         assertThat(notifications(s.customerId(), capType)).anySatisfy(n -> assertThat(n.message())
                 .isEqualTo("Com a nova assinatura Academia (R$ 99,90 por mês), suas assinaturas continuam acima do teto "
-                        + "de R$ 100,00: somam R$ 201,70 por mês, R$ 101,70 acima. Veja no app quais dá para pausar ou cancelar."));
+                        + "de R$ 100,00: somam R$ 201,70 por mês, R$ 101,70 acima. Sem Academia (R$ 99,90 por mês), o "
+                        + "total cai para R$ 101,80: pause pelo cartão virtual exclusivo dela ou cancele com o estabelecimento."));
+        // nenhuma sozinha basta: a mais cara
 
         // baixar de preço não avisa; sem teto, nada avisa
         buy(s.cardId(), "Netflix", "39.90", d(4, 15));

@@ -248,7 +248,10 @@ public class NotificationEventConsumer {
     @RabbitListener(queues = "notification.card.subscription.cap-exceeded.queue")
     public void onSubscriptionCapExceeded(InboundEvents.SubscriptionCapExceeded e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toCardOwner(e.cardId(), NotificationType.CARD_SUBSCRIPTION_CAP_EXCEEDED, NotificationTemplates.subscriptionCapExceeded(
-                e.name(), e.newSubscription(), e.increase(), e.monthlyTotal(), e.cap()), e.subscriptionId(), messageId);
+                e.name(), e.newSubscription(), e.increase(), e.monthlyTotal(), e.cap(), e.suggestion() == null ? null
+                        : new NotificationTemplates.CapSuggestion(e.suggestion().name(), e.suggestion().monthlyCost(),
+                        e.suggestion().totalAfter(), e.suggestion().withinCap(), e.suggestion().canPause())),
+                e.subscriptionId(), messageId);
     }
 
     @RabbitListener(queues = "notification.card.subscription.savings.queue")

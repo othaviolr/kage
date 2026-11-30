@@ -368,6 +368,32 @@ public final class NotificationTemplates {
      */
     public static Text subscriptionCapExceeded(String name, boolean newSubscription, BigDecimal increase,
                                                BigDecimal monthlyTotal, BigDecimal cap) {
+        return subscriptionCapExceeded(name, newSubscription, increase, monthlyTotal, cap, null);
+    }
+
+    /**
+     * Qual assinatura deixar de lado para voltar ao teto.
+     *
+     * @param totalAfter o total sem ela; {@code canPause} = tem o virtual exclusivo ativo
+     */
+    public record CapSuggestion(String name, BigDecimal monthlyCost, BigDecimal totalAfter, boolean withinCap,
+                                boolean canPause) {}
+
+    /** Com a sugestão (nula = o texto genérico): qual pausar ou cancelar e como fica o total sem ela. */
+    public static Text subscriptionCapExceeded(String name, boolean newSubscription, BigDecimal increase,
+                                               BigDecimal monthlyTotal, BigDecimal cap, CapSuggestion suggestion) {
+        Text text = capExceededText(name, newSubscription, increase, monthlyTotal, cap);
+        if (suggestion == null) return new Text(text.title(), text.message() + " Veja no app quais dá para pausar ou cancelar.");
+        String without = "Sem " + suggestion.name() + " (" + money(suggestion.monthlyCost()) + " por mês), o total "
+                + (suggestion.withinCap() ? "volta para " + money(suggestion.totalAfter()) + ", dentro do teto"
+                : "cai para " + money(suggestion.totalAfter()))
+                + (suggestion.canPause() ? ": dá para pausá-la pelo app."
+                : ": pause pelo cartão virtual exclusivo dela ou cancele com o estabelecimento.");
+        return new Text(text.title(), text.message() + " " + without);
+    }
+
+    private static Text capExceededText(String name, boolean newSubscription, BigDecimal increase,
+                                        BigDecimal monthlyTotal, BigDecimal cap) {
         String cause = newSubscription ? "a nova assinatura " + name + " (" + money(increase) + " por mês)"
                 : "o reajuste de " + name + " (+" + money(increase) + " por mês)";
         BigDecimal over = monthlyTotal.subtract(cap);
@@ -377,8 +403,7 @@ public final class NotificationTemplates {
                         + money(over) + " acima."
                 : "suas assinaturas continuam acima do teto de " + money(cap) + ": somam " + money(monthlyTotal)
                         + " por mês, " + money(over) + " acima.";
-        return new Text("Assinaturas acima do teto", "Com " + cause + ", " + total
-                + " Veja no app quais dá para pausar ou cancelar.");
+        return new Text("Assinaturas acima do teto", "Com " + cause + ", " + total);
     }
 
     /** A pausa da assinatura acabou: o virtual exclusivo voltou a aceitar as cobranças. */

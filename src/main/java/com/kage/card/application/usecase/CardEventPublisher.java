@@ -138,10 +138,11 @@ public interface CardEventPublisher {
      *
      * @param increase     quanto o total do mês subiu, em reais
      * @param monthlyTotal o total de agora; {@code cap} o teto
+     * @param suggestion   qual assinatura pausar ou cancelar para voltar ao teto; nula se não há
      */
     void publishSubscriptionCapExceeded(UUID cardId, UUID subscriptionId, String name, boolean newSubscription,
                                         java.math.BigDecimal increase, java.math.BigDecimal monthlyTotal,
-                                        java.math.BigDecimal cap);
+                                        java.math.BigDecimal cap, CardSubscriptions.Suggestion suggestion);
 
     /** Resumo das assinaturas da fatura que fechou. Chamar dentro da transação do fechamento. */
     void publishSubscriptionSummary(CardSubscriptions.Summary summary);

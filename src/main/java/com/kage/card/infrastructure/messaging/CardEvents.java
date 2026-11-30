@@ -39,7 +39,11 @@ public final class CardEvents {
     /** @param increase quanto o total do mês subiu (reais); {@code monthlyTotal} o total de agora */
     public record SubscriptionCapExceededEvent(UUID cardId, UUID subscriptionId, String name, boolean newSubscription,
                                                BigDecimal increase, BigDecimal monthlyTotal, BigDecimal cap,
-                                               Instant occurredAt) {}
+                                               CapSuggestion suggestion, Instant occurredAt) {}
+
+    /** Qual assinatura pausar ou cancelar para voltar ao teto ({@code totalAfter} = o total sem ela). */
+    public record CapSuggestion(UUID subscriptionId, String name, BigDecimal monthlyCost, BigDecimal totalAfter,
+                                boolean withinCap, boolean canPause) {}
 
     /** @param reason PAUSED ou CANCELLED */
     public record SubscriptionSaved(String name, String reason, BigDecimal amount) {}

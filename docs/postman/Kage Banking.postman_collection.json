@@ -37790,9 +37790,10 @@
                   "const c = pm.response.json();",
                   "const total = Number(pm.collectionVariables.get('asMonthlyTotal'));",
                   "const amount = Number(pm.collectionVariables.get('asCapAmount'));",
-                  "pm.test('Campos', () => pm.expect(Object.keys(c)).to.eql(['amount', 'monthlyTotal', 'remaining', 'usagePercent', 'status']));",
+                  "pm.test('Campos', () => pm.expect(Object.keys(c)).to.eql(['amount', 'monthlyTotal', 'remaining', 'usagePercent', 'status', 'suggestion']));",
                   "pm.test('Valores', () => { pm.expect(c.amount).to.eql(amount); pm.expect(c.monthlyTotal).to.eql(total); pm.expect(c.remaining).to.eql(50); pm.expect(c.usagePercent).to.eql(total <= 0 ? 0 : Math.floor(total * 100 / amount)); });",
-                  "pm.test('Dentro do teto', () => pm.expect(['OK', 'WARNING']).to.include(c.status));"
+                  "pm.test('Dentro do teto', () => pm.expect(['OK', 'WARNING']).to.include(c.status));",
+                  "pm.test('Dentro do teto: sem sugestão', () => pm.expect(c.suggestion).to.eql(null));"
                 ]
               }
             }
@@ -37959,7 +37960,8 @@
                   "const n = pm.response.json().notifications.filter(x => x.type === 'CARD_SUBSCRIPTION_CAP_EXCEEDED');",
                   "pm.test('Um aviso', () => pm.expect(n.length).to.eql(1));",
                   "pm.test('Título', () => pm.expect(n[0].title).to.eql('Assinaturas acima do teto'));",
-                  "pm.test('Mensagem', () => { pm.expect(n[0].message).to.include('Com a nova assinatura Academia (R$ 99,90 por mês), suas assinaturas passaram do teto de'); pm.expect(n[0].message).to.include('R$ 49,90 acima.'); });"
+                  "pm.test('Mensagem', () => { pm.expect(n[0].message).to.include('Com a nova assinatura Academia (R$ 99,90 por mês), suas assinaturas passaram do teto de'); pm.expect(n[0].message).to.include('R$ 49,90 acima.'); });",
+                  "pm.test('Com a sugestão de qual deixar de lado', () => pm.expect(n[0].message).to.match(/R\\$ 49,90 acima\\. Sem .+ \\(R\\$ [\\d.,]+ por mês\\), o total volta para R\\$ [\\d.,]+, dentro do teto: /));"
                 ]
               }
             }
@@ -37992,7 +37994,9 @@
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
                   "const c = pm.response.json();",
-                  "pm.test('Passou R$ 49,90', () => { pm.expect(c.status).to.eql('EXCEEDED'); pm.expect(c.remaining).to.eql(-49.9); });"
+                  "pm.test('Passou R$ 49,90', () => { pm.expect(c.status).to.eql('EXCEEDED'); pm.expect(c.remaining).to.eql(-49.9); });",
+                  "pm.test('Sugestão: a mais barata que sozinha volta para o teto', () => { const s = c.suggestion; pm.expect(s.subscriptionId).to.be.a('string'); pm.expect(s.monthlyCost).to.be.at.least(49.9); pm.expect(s.withinCap).to.eql(true); pm.expect(Math.round((c.monthlyTotal - s.monthlyCost) * 100) / 100).to.eql(s.totalAfter); pm.expect(s.totalAfter).to.be.at.most(c.amount); });",
+                  "pm.test('Campos da sugestão', () => pm.expect(Object.keys(c.suggestion)).to.eql(['subscriptionId', 'name', 'monthlyCost', 'totalAfter', 'withinCap', 'canPause']));"
                 ]
               }
             }

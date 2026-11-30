@@ -122,8 +122,22 @@ public class CardSubscriptions {
      * @param monthlyTotal o total de agora (o mesmo da lista: ativas e não dispensadas)
      * @param remaining    quanto ainda cabe (negativo = passou do teto)
      * @param usagePercent o total sobre o teto, arredondado para baixo
+     * @param suggestion   passou do teto: qual assinatura pausar ou cancelar para voltar; nula dentro do teto
      */
-    public record Cap(BigDecimal amount, BigDecimal monthlyTotal, BigDecimal remaining, int usagePercent, String status) {}
+    public record Cap(BigDecimal amount, BigDecimal monthlyTotal, BigDecimal remaining, int usagePercent, String status,
+                      Suggestion suggestion) {}
+
+    /**
+     * A assinatura que, pausada ou cancelada, traz o total de volta para o teto — a mais barata que basta (a
+     * que menos se perde); se nenhuma basta sozinha, a mais cara (a que mais aproxima).
+     *
+     * @param totalAfter o total do mês sem ela
+     * @param withinCap  sem ela, o total fica dentro do teto
+     * @param canPause   tem o cartão virtual exclusivo ativo: dá para pausar pelo app agora; sem ele, é criar o
+     *                   virtual (e trocar no site) ou cancelar com o estabelecimento
+     */
+    public record Suggestion(UUID subscriptionId, String name, BigDecimal monthlyCost, BigDecimal totalAfter,
+                             boolean withinCap, boolean canPause) {}
 
     /** Teto de até tanto por mês: evita valor digitado errado. */
     static final BigDecimal MAX_CAP = new BigDecimal("100000.00");
@@ -181,7 +195,7 @@ public class CardSubscriptions {
                 .filter(i -> !i.dismissed() && Status.ACTIVE.name().equals(i.status())).toList();
         BigDecimal monthly = counted.stream().map(Item::monthlyCost).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new Output(cardId, items, counted.size(), monthly, monthly.multiply(BigDecimal.valueOf(12)),
-                dismissals.capOf(cardId).map(cap -> capOf(cap, monthly)).orElse(null));
+                dismissals.capOf(cardId).map(cap -> capOf(cap, monthly, counted)).orElse(null));
     }
 
     /** O teto do total mensal das assinaturas e quanto dele já está em uso. */
@@ -209,12 +223,32 @@ public class CardSubscriptions {
         if (!dismissals.deleteCap(cardId)) throw new NotFoundException("Sem teto para as assinaturas");
     }
 
-    static Cap capOf(BigDecimal cap, BigDecimal total) {
+    /** @param counted as assinaturas que entram no total (ativas e não dispensadas) */
+    static Cap capOf(BigDecimal cap, BigDecimal total, List<Item> counted) {
         int percent = total.signum() <= 0 ? 0
                 : total.multiply(BigDecimal.valueOf(100)).divide(cap, 0, java.math.RoundingMode.DOWN).intValue();
         CapStatus status = total.compareTo(cap) > 0 ? CapStatus.EXCEEDED
                 : percent >= 80 ? CapStatus.WARNING : CapStatus.OK;
-        return new Cap(cap, total, cap.subtract(total), percent, status.name());
+        return new Cap(cap, total, cap.subtract(total), percent, status.name(),
+                status == CapStatus.EXCEEDED ? suggest(counted, cap, total) : null);
+    }
+
+    /**
+     * A mais barata que sozinha traz o total para o teto; nenhuma basta, a mais cara. Empate: a mais antiga
+     * (cobra há mais tempo), depois o nome.
+     */
+    static Suggestion suggest(List<Item> counted, BigDecimal cap, BigDecimal total) {
+        if (counted.isEmpty()) return null;
+        BigDecimal over = total.subtract(cap);
+        Comparator<Item> oldest = Comparator.comparing(Item::firstChargeDate).thenComparing(Item::name);
+        Item chosen = counted.stream().filter(i -> i.monthlyCost().compareTo(over) >= 0)
+                .min(Comparator.comparing(Item::monthlyCost).thenComparing(oldest))
+                .orElseGet(() -> counted.stream()
+                        .min(Comparator.comparing(Item::monthlyCost, Comparator.reverseOrder()).thenComparing(oldest))
+                        .orElseThrow());
+        BigDecimal after = total.subtract(chosen.monthlyCost());
+        boolean canPause = chosen.virtualCard() != null && "ACTIVE".equals(chosen.virtualCard().status());
+        return new Suggestion(chosen.id(), chosen.name(), chosen.monthlyCost(), after, after.compareTo(cap) <= 0, canPause);
     }
 
     public Item get(UUID cardId, UUID subscriptionId) {
@@ -625,7 +659,7 @@ public class CardSubscriptions {
                 .anyMatch(i -> i.id().equals(id) && !i.dismissed() && Status.ACTIVE.name().equals(i.status()));
         if (!counted || !CapStatus.EXCEEDED.name().equals(list.cap().status())) return;
         eventPublisher.publishSubscriptionCapExceeded(cardId, id, name, newSubscription, increase, list.monthlyTotal(),
-                list.cap().amount());
+                list.cap().amount(), list.cap().suggestion());
     }
 
     /**
