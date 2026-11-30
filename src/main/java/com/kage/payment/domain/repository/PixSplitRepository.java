@@ -23,9 +23,18 @@ public interface PixSplitRepository {
      * @param debtorAccountId a conta Kage de quem deve esta parte (informado pela chave PIX); nula = só o nome
      * @param declinedAt      quando quem deve recusou a parte ("não é comigo"); nula = não recusou
      * @param declineReason   o motivo que ele deu; nulo se não deu
+     * @param resolution      o que quem organizou fez com a parte recusada: REASSIGNED ou ABSORBED; nulo = nada ainda
+     * @param reassignedTo    a posição da parte nova, quando foi repassada
      */
     record Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt,
-                UUID debtorAccountId, LocalDateTime declinedAt, String declineReason) {
+                UUID debtorAccountId, LocalDateTime declinedAt, String declineReason, String resolution,
+                Integer reassignedTo) {
+
+        public Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt,
+                    UUID debtorAccountId, LocalDateTime declinedAt, String declineReason) {
+            this(splitId, position, name, amount, chargeId, remindedAt, debtorAccountId, declinedAt, declineReason, null, null);
+        }
+
         public Part(UUID splitId, int position, String name, BigDecimal amount, UUID chargeId, LocalDateTime remindedAt) {
             this(splitId, position, name, amount, chargeId, remindedAt, null);
         }
@@ -59,6 +68,22 @@ public interface PixSplitRepository {
 
     /** @return false se já estava marcada (o aviso já saiu) */
     boolean markCompleted(UUID id, LocalDateTime at);
+
+    /** Uma parte nova (a recusada repassada a outra pessoa). */
+    void insertPart(Part part);
+
+    /**
+     * Dá destino à parte recusada.
+     *
+     * @return false se ela já tinha destino
+     */
+    boolean markPartResolved(UUID splitId, int position, String resolution, Integer reassignedTo, LocalDateTime at);
+
+    /** Quem organizou ficou com mais esse valor. */
+    void addToOwnerAmount(UUID splitId, BigDecimal amount);
+
+    /** Uma parte nova entrou: a divisão volta a esperar pagamento (o "todos pagaram" pode sair de novo). */
+    void reopen(UUID splitId);
 
     /** @return false se a parte já estava recusada */
     boolean markPartDeclined(UUID splitId, int position, String reason, LocalDateTime at);

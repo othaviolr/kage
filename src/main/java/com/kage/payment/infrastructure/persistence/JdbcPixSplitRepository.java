@@ -25,9 +25,10 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
     private static final RowMapper<Part> PART = (rs, n) -> new Part(rs.getObject("split_id", UUID.class),
             rs.getInt("position"), rs.getString("name"), rs.getBigDecimal("amount"), rs.getObject("charge_id", UUID.class),
             time(rs.getTimestamp("reminded_at")), rs.getObject("debtor_account_id", UUID.class),
-            time(rs.getTimestamp("declined_at")), rs.getString("decline_reason"));
+            time(rs.getTimestamp("declined_at")), rs.getString("decline_reason"), rs.getString("resolution"),
+            (Integer) rs.getObject("reassigned_to", Integer.class));
     private static final String PART_COLUMNS = "p.split_id, p.position, p.name, p.amount, p.charge_id, p.reminded_at, "
-            + "p.debtor_account_id, p.declined_at, p.decline_reason";
+            + "p.debtor_account_id, p.declined_at, p.decline_reason, p.resolution, p.reassigned_to";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -91,6 +92,29 @@ public class JdbcPixSplitRepository implements PixSplitRepository {
     public boolean markCompleted(UUID id, LocalDateTime at) {
         return jdbcTemplate.update("UPDATE pix_splits SET completed_at = ? WHERE id = ? AND completed_at IS NULL",
                 Timestamp.valueOf(at), id) > 0;
+    }
+
+    @Override
+    public void insertPart(Part p) {
+        jdbcTemplate.update("INSERT INTO pix_split_parts (split_id, position, name, amount, charge_id, debtor_account_id) "
+                + "VALUES (?, ?, ?, ?, ?, ?)", p.splitId(), p.position(), p.name(), p.amount(), p.chargeId(), p.debtorAccountId());
+    }
+
+    @Override
+    public boolean markPartResolved(UUID splitId, int position, String resolution, Integer reassignedTo, LocalDateTime at) {
+        return jdbcTemplate.update("UPDATE pix_split_parts SET resolution = ?, reassigned_to = ?, resolved_at = ? "
+                + "WHERE split_id = ? AND position = ? AND resolution IS NULL", resolution, reassignedTo, Timestamp.valueOf(at),
+                splitId, position) > 0;
+    }
+
+    @Override
+    public void addToOwnerAmount(UUID splitId, java.math.BigDecimal amount) {
+        jdbcTemplate.update("UPDATE pix_splits SET owner_amount = COALESCE(owner_amount, 0) + ? WHERE id = ?", amount, splitId);
+    }
+
+    @Override
+    public void reopen(UUID splitId) {
+        jdbcTemplate.update("UPDATE pix_splits SET completed_at = NULL WHERE id = ?", splitId);
     }
 
     @Override
