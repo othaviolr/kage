@@ -135,6 +135,9 @@ public interface CardEventPublisher {
     /** Resumo das assinaturas da fatura que fechou. Chamar dentro da transação do fechamento. */
     void publishSubscriptionSummary(CardSubscriptions.Summary summary);
 
+    /** Quanto deixou de pagar na fatura que fechou, pausando e cancelando assinaturas. Na transação do fechamento. */
+    void publishSubscriptionSavings(CardSubscriptions.InvoiceSavings savings);
+
     /**
      * Dia de vencimento trocado. {@code transitionMonth}, {@code transitionDueDate} e
      * {@code transitionDays} são nulos quando não havia fatura aberta. Chamar dentro da transação da troca.

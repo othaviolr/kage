@@ -343,6 +343,23 @@ public final class NotificationTemplates {
     /** Assinatura que mudou de valor na fatura (percentual sobre o valor anterior, na moeda dela). */
     public record PriceChange(String name, BigDecimal percent) {}
 
+    /** Uma assinatura que não cobrou na fatura: {@code cancelled} = virtual apagado; senão, pausada. */
+    public record Saved(String name, boolean cancelled, BigDecimal amount) {}
+
+    /** O que deixou de pagar na fatura que fechou, pausando e cancelando assinaturas, e quanto já vai no ano. */
+    public static Text subscriptionSavings(String referenceMonth, BigDecimal saved, java.util.List<Saved> subscriptions,
+                                           int year, BigDecimal savedInYear) {
+        java.util.List<String> parts = subscriptions.stream()
+                .map(s -> s.name() + " (" + (s.cancelled() ? "cancelada" : "pausada") + ", " + money(s.amount()) + ")").toList();
+        String who = parts.size() == 1 ? parts.get(0)
+                : String.join(", ", parts.subList(0, parts.size() - 1)) + " e " + parts.get(parts.size() - 1);
+        String text = (parts.size() == 1 ? "Não cobrou nesta fatura: " : "Não cobraram nesta fatura: ") + who + ".";
+        if (savedInYear != null && savedInYear.compareTo(saved) > 0) {
+            text += " Em " + year + ", você já economizou " + money(savedInYear) + ".";
+        }
+        return new Text("Você economizou " + money(saved) + " com assinaturas na fatura de " + month(referenceMonth), text);
+    }
+
     /**
      * Resumo das assinaturas da fatura que fechou: quantas e quanto (com o custo anual), as que mudaram de
      * valor e as que cobraram na anterior e não nesta.

@@ -146,6 +146,14 @@ public class OutboxCardEventPublisher implements CardEventPublisher {
     }
 
     @Override
+    public void publishSubscriptionSavings(com.kage.card.application.usecase.CardSubscriptions.InvoiceSavings s) {
+        outbox.publish(CardEvents.EXCHANGE, CardEvents.SUBSCRIPTION_SAVINGS, new CardEvents.SubscriptionSavingsEvent(
+                s.cardId(), s.referenceMonth(), s.saved(),
+                s.subscriptions().stream().map(i -> new CardEvents.SubscriptionSaved(i.name(), i.reason(), i.amount())).toList(),
+                s.year(), s.savedInYear(), DomainTime.instant()));
+    }
+
+    @Override
     public void publishDueDayChanged(UUID cardId, int dueDay, int closingDay, String transitionMonth,
                                      java.time.LocalDate transitionDueDate, Long transitionDays) {
         outbox.publish(CardEvents.EXCHANGE, CardEvents.DUE_DAY_CHANGED, new CardEvents.DueDayChangedEvent(

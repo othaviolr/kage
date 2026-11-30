@@ -33,6 +33,15 @@ public final class CardEvents {
     public static final String SUBSCRIPTION_UPCOMING = "card.subscription.upcoming";
     public static final String SUBSCRIPTION_SUMMARY = "card.subscription.summary";
     public static final String SUBSCRIPTION_RESUMED = "card.subscription.resumed";
+    public static final String SUBSCRIPTION_SAVINGS = "card.subscription.savings";
+
+    /** @param reason PAUSED ou CANCELLED */
+    public record SubscriptionSaved(String name, String reason, BigDecimal amount) {}
+
+    /** @param savedInYear o que já economizou no ano da fatura */
+    public record SubscriptionSavingsEvent(UUID cardId, String referenceMonth, BigDecimal saved,
+                                           java.util.List<SubscriptionSaved> subscriptions, int year,
+                                           BigDecimal savedInYear, Instant occurredAt) {}
 
     public record SubscriptionResumedEvent(UUID cardId, UUID subscriptionId, String name, UUID virtualCardId,
                                            Instant occurredAt) {}
