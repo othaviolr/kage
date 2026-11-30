@@ -25,6 +25,12 @@ public interface PixEventPublisher {
     /** Quem deve recusou a parte (aviso a quem organizou). Chamar dentro da transação da recusa. */
     void publishSplitPartDeclined(PixSplits.PartDeclined declined);
 
+    /** A divisão do mês de uma recorrente saiu (aviso a quem organizou). Na transação que a gerou. */
+    void publishRecurringSplitCreated(PixRecurringSplits.MonthCreated created);
+
+    /** A divisão do mês de uma recorrente não saiu (aviso a quem organizou, com o motivo). */
+    void publishRecurringSplitFailed(PixRecurringSplits.MonthFailed failed);
+
     /** Pede ao Account que devolva o valor do estorno de quem recebeu o PIX original para quem pagou. */
     void publishRefundApproved(PixRefund refund, PixTransaction originalTransaction);
 

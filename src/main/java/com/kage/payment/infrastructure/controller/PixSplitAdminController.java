@@ -16,11 +16,21 @@ import java.time.LocalDate;
 public class PixSplitAdminController {
 
     private final PixSplits pixSplits;
+    private final com.kage.payment.application.usecase.PixRecurringSplits recurringSplits;
     private final Clock clock;
 
-    public PixSplitAdminController(PixSplits pixSplits, Clock clock) {
+    public PixSplitAdminController(PixSplits pixSplits,
+                                   com.kage.payment.application.usecase.PixRecurringSplits recurringSplits, Clock clock) {
         this.pixSplits = pixSplits;
+        this.recurringSplits = recurringSplits;
         this.clock = clock;
+    }
+
+    /** Gera na hora as divisões recorrentes cujo dia chegou até {@code date} (sem data = hoje). */
+    @PostMapping("/recurring/run")
+    public ResponseEntity<com.kage.payment.application.usecase.PixRecurringSplits.RunOutput> runRecurring(
+            @RequestParam(required = false) LocalDate date) {
+        return ResponseEntity.ok(recurringSplits.runDue(date != null ? date : LocalDate.now(clock)));
     }
 
     @PostMapping("/reminders/run")

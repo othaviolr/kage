@@ -37,6 +37,10 @@ public enum NotificationType {
     PIX_SPLIT_REMINDER(PIX, false),
     /** Quem devia uma parte da sua conta dividida recusou ("não é comigo"): a cobrança dela foi cancelada. */
     PIX_SPLIT_DECLINED(PIX, false),
+    /** A divisão do mês de uma divisão recorrente saiu: as cobranças novas foram geradas. */
+    PIX_RECURRING_SPLIT_CREATED(PIX, false),
+    /** A divisão do mês de uma divisão recorrente não saiu (com o motivo). */
+    PIX_RECURRING_SPLIT_FAILED(PIX, false),
     PIX_REFUND_SENT(PIX, false),
     PIX_REFUND_RECEIVED(PIX, false),
     PIX_REFUND_FAILED(PIX, true),

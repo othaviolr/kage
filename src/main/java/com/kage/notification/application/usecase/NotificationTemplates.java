@@ -63,6 +63,34 @@ public final class NotificationTemplates {
                 + who + " (" + money(pending) + "). Mande o lembrete pelo app antes que os códigos vençam.");
     }
 
+    /**
+     * A divisão do mês de uma recorrente saiu: de quem são as cobranças e o total. Quem é cliente Kage já
+     * recebeu o pedido no app; para os outros, quem organizou manda o código.
+     */
+    public static Text pixRecurringSplitCreated(String description, java.util.List<String> names, BigDecimal pending,
+                                                int kageContacts) {
+        String who = names.size() == 1 ? names.get(0)
+                : String.join(", ", names.subList(0, names.size() - 1)) + " e " + names.get(names.size() - 1);
+        String next = kageContacts >= names.size()
+                ? (names.size() == 1 ? " O pedido chegou no app." : " Todos receberam o pedido no app.")
+                : kageContacts > 0 ? " Quem é cliente Kage recebeu o pedido no app; mande o código aos outros pelo app."
+                : names.size() == 1 ? " Mande o código pelo app." : " Mande o código de cada um pelo app.";
+        return new Text("Divisão do mês: " + description, (names.size() == 1 ? "Saiu a cobrança de " : "Saíram as cobranças de ")
+                + who + ": " + money(pending) + " no total." + next);
+    }
+
+    /** A divisão do mês de uma recorrente não saiu: o motivo e quando é a próxima tentativa. */
+    public static Text pixRecurringSplitFailed(String description, String period, String reason, LocalDate nextRunOn) {
+        String why = reason == null ? "" : reason.endsWith(".") ? reason.substring(0, reason.length() - 1) : reason;
+        // "A chave PIX não está ativa" vira "a chave..." depois dos dois pontos (sigla no começo fica como está)
+        if (why.length() > 1 && Character.isUpperCase(why.charAt(0)) && !Character.isUpperCase(why.charAt(1))) {
+            why = Character.toLowerCase(why.charAt(0)) + why.substring(1);
+        }
+        return new Text("Divisão do mês não saiu: " + description, "Não deu para gerar a divisão de " + month(period) + ": "
+                + why + ". Crie a deste mês pelo app; a próxima sai em "
+                + nextRunOn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ".");
+    }
+
     /** Um cliente Kage dividiu uma conta com quem recebe: a parte dele, para pagar pelo app. */
     public static Text pixSplitRequested(String organizer, String description, BigDecimal amount, java.time.LocalDateTime expiresAt) {
         return new Text(organizer + " dividiu \"" + description + "\" com você", "Sua parte é " + money(amount)

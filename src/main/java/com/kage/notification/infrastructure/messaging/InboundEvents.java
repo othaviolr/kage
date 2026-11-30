@@ -162,6 +162,14 @@ public final class InboundEvents {
                                        BigDecimal amount, String reason, BigDecimal pending) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PixRecurringSplitCreated(UUID recurringId, UUID splitId, UUID accountId, String description,
+                                           java.util.List<String> names, BigDecimal pending, int kageContacts) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PixRecurringSplitFailed(UUID recurringId, UUID accountId, String description, String period,
+                                          String reason, java.time.LocalDate nextRunOn) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record PixSplitExpiring(UUID splitId, UUID accountId, String description, java.time.LocalDateTime expiresAt,
                                    int daysLeft, java.util.List<String> missing, BigDecimal pending) {}
 
