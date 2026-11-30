@@ -69,6 +69,19 @@ public class PixSplitController {
 
     public record PayRequest(UUID accountId) {}
 
+    /** "Não é comigo": quem deve recusa a parte; a cobrança dela é cancelada e quem organizou é avisado. */
+    @PostMapping("/{splitId}/parts/{position}/decline")
+    public ResponseEntity<PixSplits.Request> decline(@PathVariable UUID splitId, @PathVariable int position,
+                                                     @RequestBody DeclineRequest request) {
+        UUID accountId = request == null ? null : request.accountId();
+        if (accountId == null) throw new com.kage.shared.domain.exception.ValidationException("Informe a conta que recusa (accountId)");
+        accessGuard.checkAccount(accountId);
+        return ResponseEntity.ok(pixSplits.decline(splitId, position, accountId, request.reason()));
+    }
+
+    /** @param reason opcional, até 100 caracteres (vai no aviso a quem organizou) */
+    public record DeclineRequest(UUID accountId, String reason) {}
+
     @GetMapping("/{splitId}")
     public ResponseEntity<PixSplits.SplitView> get(@PathVariable UUID splitId) {
         accessGuard.checkAccount(pixSplits.accountOf(splitId));

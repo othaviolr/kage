@@ -147,6 +147,10 @@ public final class InboundEvents {
                                         String description, BigDecimal amount, java.time.LocalDateTime expiresAt) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PixSplitPartDeclined(UUID splitId, int position, UUID accountId, String name, String description,
+                                       BigDecimal amount, String reason, BigDecimal pending) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record PixSplitExpiring(UUID splitId, UUID accountId, String description, java.time.LocalDateTime expiresAt,
                                    int daysLeft, java.util.List<String> missing, BigDecimal pending) {}
 

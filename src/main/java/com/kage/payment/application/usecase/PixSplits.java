@@ -35,13 +35,21 @@ public class PixSplits {
     static final int MAX_DESCRIPTION = 40;
 
     /**
-     * @param status      OPEN, PROCESSING (o PIX está a caminho), PAID, EXPIRED ou CANCELLED
-     * @param payerName   quem pagou (o PIX concluído); nulo enquanto não pagou
-     * @param kageContact a pessoa foi informada pela chave PIX de um cliente Kage (recebe os avisos no app)
+     * @param status        OPEN, PROCESSING (o PIX está a caminho), PAID, EXPIRED, CANCELLED ou DECLINED (quem deve
+     *                      recusou: não conta no que falta)
+     * @param payerName     quem pagou (o PIX concluído); nulo enquanto não pagou
+     * @param kageContact   a pessoa foi informada pela chave PIX de um cliente Kage (recebe os avisos no app)
+     * @param declineReason o motivo da recusa, se ela deu
      */
     public record PartView(int position, String name, BigDecimal amount, UUID chargeId, String pixCopyPaste,
                            String status, String payerName, LocalDateTime paidAt, LocalDateTime lastRemindedAt,
-                           boolean kageContact) {}
+                           boolean kageContact, LocalDateTime declinedAt, String declineReason) {}
+
+    /** Quem deve recusou a parte: o aviso para quem organizou. */
+    public record PartDeclined(UUID splitId, int position, UUID accountId, String name, String description,
+                               BigDecimal amount, String reason, BigDecimal pending) {}
+
+    static final int MAX_DECLINE_REASON = 100;
 
     /**
      * O que mandar para quem falta pagar: o texto pronto (com o copia e cola) para colar numa conversa.
@@ -54,11 +62,11 @@ public class PixSplits {
     /**
      * Uma parte que o cliente deve na divisão de outro cliente Kage.
      *
-     * @param status OPEN, PROCESSING, PAID, EXPIRED ou CANCELLED (o da parte)
+     * @param status OPEN, PROCESSING, PAID, EXPIRED, CANCELLED ou DECLINED (o da parte)
      */
     public record Request(UUID splitId, int position, String organizerName, String description, BigDecimal amount,
                           String status, String pixCopyPaste, LocalDateTime expiresAt, LocalDateTime paidAt,
-                          LocalDateTime requestedAt) {}
+                          LocalDateTime requestedAt, LocalDateTime declinedAt) {}
 
     /** O pedido da parte (ou o lembrete, {@code reminder}) para quem deve, cliente Kage. */
     public record PartRequested(UUID splitId, int position, UUID debtorAccountId, String organizerName, String description,
@@ -288,7 +296,7 @@ public class PixSplits {
             SplitView view = view(split);
             if (!"COMPLETED".equals(view.status()) || !splits.markCompleted(splitId, DomainTime.now())) return;
             events.publishSplitCompleted(new SplitCompleted(splitId, split.accountId(), split.description(),
-                    view.received(), view.participantCount()));
+                    view.received(), view.paidCount())); // quem recusou não entra na conta de quem pagou
         });
     }
 
@@ -305,7 +313,7 @@ public class PixSplits {
             PartView mine = view.participants().stream().filter(p -> p.position() == part.position()).findFirst().orElseThrow();
             String organizer = organizers.computeIfAbsent(view.accountId(), this::firstName);
             requests.add(new Request(view.id(), mine.position(), organizer, view.description(), mine.amount(), mine.status(),
-                    mine.pixCopyPaste(), view.expiresAt(), mine.paidAt(), view.createdAt()));
+                    mine.pixCopyPaste(), view.expiresAt(), mine.paidAt(), view.createdAt(), mine.declinedAt()));
         }
         return List.copyOf(requests);
     }
@@ -327,8 +335,53 @@ public class PixSplits {
             case "PAID" -> throw new BusinessRuleException("Você já pagou sua parte");
             case "PROCESSING" -> throw new BusinessRuleException("O PIX da sua parte já está a caminho");
             case "EXPIRED" -> throw new BusinessRuleException("O código da sua parte venceu");
+            case "DECLINED" -> throw new BusinessRuleException("Você recusou esta parte");
             default -> throw new BusinessRuleException("A cobrança da sua parte foi cancelada");
         }
+    }
+
+    /**
+     * "Não é comigo": quem deve (cliente Kage informado pela chave PIX) recusa a sua parte. A cobrança dela é
+     * cancelada (o código deixa de pagar), ela sai do que falta receber e quem organizou é avisado, com o
+     * motivo se houver — e decide o que fazer (cobrar por fora, cancelar a divisão). Só parte em aberto: a
+     * caminho ou paga não dá mais. Se as outras já foram pagas, a divisão fica quitada.
+     *
+     * @param reason opcional, até {@value #MAX_DECLINE_REASON} caracteres
+     */
+    @Transactional
+    public Request decline(UUID splitId, int position, UUID accountId, String reason) {
+        String why = reason == null || reason.isBlank() ? null : reason.strip().replaceAll("\\s+", " ");
+        if (why != null && why.length() > MAX_DECLINE_REASON) {
+            throw new ValidationException("Motivo com até " + MAX_DECLINE_REASON + " caracteres");
+        }
+        Split split = splits.findByIdForUpdate(splitId).orElseThrow(() -> new NotFoundException("Divisão não encontrada"));
+        Part part = splits.partsOf(splitId).stream()
+                .filter(p -> p.position() == position && accountId.equals(p.debtorAccountId())).findFirst()
+                .orElseThrow(() -> new NotFoundException("Parte não encontrada"));
+        if (split.cancelledAt() != null) throw new BusinessRuleException("A divisão foi cancelada");
+        PartView mine = partOf(view(split), position);
+        switch (mine.status()) {
+            case "OPEN" -> { }
+            case "PAID" -> throw new BusinessRuleException("Você já pagou sua parte");
+            case "PROCESSING" -> throw new BusinessRuleException("O PIX da sua parte já está a caminho");
+            case "EXPIRED" -> throw new BusinessRuleException("O código da sua parte venceu");
+            case "DECLINED" -> throw new BusinessRuleException("Você já recusou esta parte");
+            default -> throw new BusinessRuleException("A cobrança da sua parte foi cancelada");
+        }
+        pixCharges.cancel(part.chargeId()); // recusa se o PIX acabou de sair (uso único já tomado)
+        splits.markPartDeclined(splitId, position, why, DomainTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+        SplitView after = view(split);
+        if ("COMPLETED".equals(after.status())) splits.markCompleted(splitId, DomainTime.now());
+        events.publishSplitPartDeclined(new PartDeclined(splitId, position, split.accountId(), part.name(),
+                split.description(), part.amount(), why, after.pending()));
+        PartView declined = partOf(after, position);
+        return new Request(splitId, position, firstName(split.accountId()), split.description(), declined.amount(),
+                declined.status(), declined.pixCopyPaste(), after.expiresAt(), declined.paidAt(), split.createdAt(),
+                declined.declinedAt());
+    }
+
+    private static PartView partOf(SplitView view, int position) {
+        return view.participants().stream().filter(p -> p.position() == position).findFirst().orElseThrow();
     }
 
     /** A conta Kage dona da chave PIX do participante (não pode ser a de quem organizou). */
@@ -365,23 +418,27 @@ public class PixSplits {
         BigDecimal pending = BigDecimal.ZERO;
         LocalDateTime expiresAt = null;
         int paid = 0;
+        int declined = 0;
         for (Part part : splits.partsOf(split.id())) {
             PixCharges.ChargeView charge = pixCharges.get(part.chargeId());
             expiresAt = charge.expiresAt();
             PixCharges.PaymentView done = charge.payments().stream().filter(p -> p.status().equals("COMPLETED"))
                     .findFirst().orElse(null);
             boolean processing = charge.payments().stream().anyMatch(p -> p.status().equals("PROCESSING"));
-            String status = "OPEN".equals(charge.status()) && processing ? "PROCESSING" : charge.status();
+            String status = part.declinedAt() != null ? "DECLINED"
+                    : "OPEN".equals(charge.status()) && processing ? "PROCESSING" : charge.status();
             if ("PAID".equals(status)) paid++;
+            else if ("DECLINED".equals(status)) declined++;
             else pending = pending.add(part.amount());
             received = received.add(charge.received());
             parts.add(new PartView(part.position(), part.name(), part.amount(), part.chargeId(), charge.pixCopyPaste(),
                     status, done == null ? null : done.payerName(), done == null ? null : done.paidAt(), part.remindedAt(),
-                    part.debtorAccountId() != null));
+                    part.debtorAccountId() != null, part.declinedAt(), part.declineReason()));
         }
         boolean anyOpen = parts.stream().anyMatch(p -> p.status().equals("OPEN") || p.status().equals("PROCESSING"));
         String status = split.cancelledAt() != null ? "CANCELLED"
-                : paid == parts.size() ? "COMPLETED"
+                // quem recusou não conta: os demais pagaram, a divisão está quitada
+                : paid > 0 && paid + declined == parts.size() ? "COMPLETED"
                 : anyOpen ? "OPEN"
                 // nada mais a receber: venceu, ou a cobrança de cada parte que faltava foi cancelada uma a uma
                 : parts.stream().anyMatch(p -> p.status().equals("EXPIRED")) ? "EXPIRED" : "CANCELLED";
