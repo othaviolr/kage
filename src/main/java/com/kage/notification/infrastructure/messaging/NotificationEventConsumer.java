@@ -286,6 +286,19 @@ public class NotificationEventConsumer {
                 NotificationTemplates.scheduledPixFailed(e.amount(), e.scheduledDate(), e.reason()), e.transactionId(), messageId);
     }
 
+    @RabbitListener(queues = "notification.pix.split.recurring.created.queue")
+    public void onPixRecurringSplitCreated(InboundEvents.PixRecurringSplitCreated e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toAccountOwner(e.accountId(), NotificationType.PIX_RECURRING_SPLIT_CREATED, NotificationTemplates.pixRecurringSplitCreated(
+                e.description(), e.names() == null ? java.util.List.of() : e.names(), e.pending(), e.kageContacts()),
+                e.splitId(), messageId);
+    }
+
+    @RabbitListener(queues = "notification.pix.split.recurring.failed.queue")
+    public void onPixRecurringSplitFailed(InboundEvents.PixRecurringSplitFailed e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
+        toAccountOwner(e.accountId(), NotificationType.PIX_RECURRING_SPLIT_FAILED, NotificationTemplates.pixRecurringSplitFailed(
+                e.description(), e.period(), e.reason(), e.nextRunOn()), e.recurringId(), messageId);
+    }
+
     @RabbitListener(queues = "notification.pix.split.expiring.queue")
     public void onPixSplitExpiring(InboundEvents.PixSplitExpiring e, @Header(name = AmqpHeaders.MESSAGE_ID, required = false) String messageId) {
         toAccountOwner(e.accountId(), NotificationType.PIX_SPLIT_EXPIRING, NotificationTemplates.pixSplitExpiring(

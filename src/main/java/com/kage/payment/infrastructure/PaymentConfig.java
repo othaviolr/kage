@@ -241,26 +241,45 @@ public class PaymentConfig {
                 accountHolderDirectory);
     }
 
-    /** Aviso de vencimento das contas divididas: todo dia às 09:00 (desligado junto com os PIX agendados). */
+    @Bean
+    public com.kage.payment.application.usecase.PixRecurringSplits pixRecurringSplits(
+            JdbcTemplate jdbcTemplate, PixSplits pixSplits, PixEventPublisher pixEventPublisher,
+            org.springframework.transaction.PlatformTransactionManager transactionManager) {
+        return new com.kage.payment.application.usecase.PixRecurringSplits(
+                new com.kage.payment.infrastructure.persistence.JdbcPixRecurringSplitRepository(jdbcTemplate), pixSplits,
+                pixEventPublisher, new org.springframework.transaction.support.TransactionTemplate(transactionManager));
+    }
+
+    /**
+     * Contas divididas, todo dia às 09:00 (desligado junto com os PIX agendados): primeiro gera as divisões
+     * recorrentes do dia, depois avisa das que vencem.
+     */
     @Bean
     @ConditionalOnProperty(name = "kage.pix.scheduler-enabled", havingValue = "true", matchIfMissing = true)
-    public PixSplitReminderScheduler pixSplitReminderScheduler(PixSplits pixSplits, Clock clock) {
-        return new PixSplitReminderScheduler(pixSplits, clock);
+    public PixSplitReminderScheduler pixSplitReminderScheduler(PixSplits pixSplits,
+                                                               com.kage.payment.application.usecase.PixRecurringSplits recurring,
+                                                               Clock clock) {
+        return new PixSplitReminderScheduler(pixSplits, recurring, clock);
     }
 
     public static class PixSplitReminderScheduler {
         private final PixSplits pixSplits;
+        private final com.kage.payment.application.usecase.PixRecurringSplits recurring;
         private final Clock clock;
 
-        PixSplitReminderScheduler(PixSplits pixSplits, Clock clock) {
+        PixSplitReminderScheduler(PixSplits pixSplits, com.kage.payment.application.usecase.PixRecurringSplits recurring,
+                                  Clock clock) {
             this.pixSplits = pixSplits;
+            this.recurring = recurring;
             this.clock = clock;
         }
 
         @org.springframework.scheduling.annotation.Scheduled(cron = "${kage.pix.splits-cron:0 0 9 * * *}",
                 zone = "${kage.pix.zone:America/Sao_Paulo}")
         public void run() {
-            pixSplits.runExpiryReminders(java.time.LocalDate.now(clock));
+            java.time.LocalDate today = java.time.LocalDate.now(clock);
+            recurring.runDue(today);
+            pixSplits.runExpiryReminders(today);
         }
     }
 

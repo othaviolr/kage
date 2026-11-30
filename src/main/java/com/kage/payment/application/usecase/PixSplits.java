@@ -138,28 +138,12 @@ public class PixSplits {
     @Transactional
     public SplitView create(UUID accountId, String pixKey, String description, BigDecimal total, Boolean includeMe,
                             Integer validForDays, List<BillSplitPolicy.Participant> participants) {
-        if (description == null || description.isBlank()) throw new ValidationException("Informe o que está sendo dividido");
-        String what = description.strip().replaceAll("\\s+", " ");
-        if (what.length() > MAX_DESCRIPTION) {
-            throw new ValidationException("Descrição com até " + MAX_DESCRIPTION + " caracteres");
-        }
-        if (total == null) throw new ValidationException("Informe o total da conta");
-        BigDecimal value = PixCharges.validAmount(total);
-        boolean owner = includeMe == null || includeMe;
-        if (participants == null || participants.isEmpty()) throw new ValidationException("Informe quem vai dividir a conta");
-        List<UUID> debtors = new ArrayList<>();
-        List<BillSplitPolicy.Participant> people = new ArrayList<>();
-        for (BillSplitPolicy.Participant p : participants) {
-            UUID debtor = p.pixKey() == null || p.pixKey().isBlank() ? null : kageContact(accountId, p.pixKey().strip());
-            if (debtor != null && debtors.contains(debtor)) {
-                throw new ValidationException("A mesma pessoa aparece duas vezes na divisão");
-            }
-            debtors.add(debtor);
-            String name = debtor != null && (p.name() == null || p.name().isBlank()) ? firstName(debtor) : p.name();
-            people.add(new BillSplitPolicy.Participant(name, p.amount(), p.pixKey()));
-        }
-        participants = people;
-        BillSplitPolicy.Split split = BillSplitPolicy.split(value, participants, owner);
+        Prepared prepared = prepare(accountId, pixKey, description, total, includeMe, participants);
+        String what = prepared.description();
+        BigDecimal value = prepared.total();
+        List<UUID> debtors = prepared.debtors();
+        participants = prepared.participants();
+        BillSplitPolicy.Split split = prepared.split();
         if (pixKey == null || pixKey.isBlank()) throw new ValidationException("Escolha a chave PIX que vai receber");
         String key = pixKey.strip();
 
@@ -184,6 +168,45 @@ public class PixSplits {
             }
         }
         return view(find(id));
+    }
+
+    /** A divisão conferida e calculada, antes de gerar as cobranças. */
+    private record Prepared(String description, BigDecimal total, List<BillSplitPolicy.Participant> participants,
+                            List<UUID> debtors, BillSplitPolicy.Split split) {}
+
+    private Prepared prepare(UUID accountId, String pixKey, String description, BigDecimal total, Boolean includeMe,
+                             List<BillSplitPolicy.Participant> participants) {
+        if (description == null || description.isBlank()) throw new ValidationException("Informe o que está sendo dividido");
+        String what = description.strip().replaceAll("\\s+", " ");
+        if (what.length() > MAX_DESCRIPTION) {
+            throw new ValidationException("Descrição com até " + MAX_DESCRIPTION + " caracteres");
+        }
+        if (total == null) throw new ValidationException("Informe o total da conta");
+        BigDecimal value = PixCharges.validAmount(total);
+        boolean owner = includeMe == null || includeMe;
+        if (participants == null || participants.isEmpty()) throw new ValidationException("Informe quem vai dividir a conta");
+        List<UUID> debtors = new ArrayList<>();
+        List<BillSplitPolicy.Participant> people = new ArrayList<>();
+        for (BillSplitPolicy.Participant p : participants) {
+            UUID debtor = p.pixKey() == null || p.pixKey().isBlank() ? null : kageContact(accountId, p.pixKey().strip());
+            if (debtor != null && debtors.contains(debtor)) {
+                throw new ValidationException("A mesma pessoa aparece duas vezes na divisão");
+            }
+            debtors.add(debtor);
+            String name = debtor != null && (p.name() == null || p.name().isBlank()) ? firstName(debtor) : p.name();
+            people.add(new BillSplitPolicy.Participant(name, p.amount(), p.pixKey()));
+        }
+        return new Prepared(what, value, List.copyOf(people), debtors, BillSplitPolicy.split(value, people, owner));
+    }
+
+    /**
+     * Confere uma divisão sem gerar nada (a recorrente, antes de guardar): descrição, total, participantes,
+     * clientes Kage pela chave e a chave que recebe.
+     */
+    public void validate(UUID accountId, String pixKey, String description, BigDecimal total, Boolean includeMe,
+                         List<BillSplitPolicy.Participant> participants) {
+        prepare(accountId, pixKey, description, total, includeMe, participants);
+        pixCharges.receivingKey(accountId, pixKey);
     }
 
     public List<SplitView> list(UUID accountId) {

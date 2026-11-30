@@ -71,6 +71,8 @@ public class NotificationRabbitMQConfig {
             Map.entry("pix.split.requested", PIX_EXCHANGE),
             Map.entry("pix.split.reminded", PIX_EXCHANGE),
             Map.entry("pix.split.declined", PIX_EXCHANGE),
+            Map.entry("pix.split.recurring.created", PIX_EXCHANGE),
+            Map.entry("pix.split.recurring.failed", PIX_EXCHANGE),
             Map.entry("savings.goal.reached", SAVINGS_EXCHANGE),
             Map.entry("boleto.paid", BOLETO_EXCHANGE),
             Map.entry("boleto.payment.made", BOLETO_EXCHANGE),

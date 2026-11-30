@@ -40782,6 +40782,573 @@
               ]
             }
           }
+        },
+        {
+          "name": "43.57 Divisão recorrente no dia 29 -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Aluguel\",\n  \"total\": 90,\n  \"includeMe\": true,\n  \"dayOfMonth\": 29,\n  \"validForDays\": 5,\n  \"participants\": [\n    {\n      \"pixKey\": \"{{sqPixKey}}\"\n    },\n    {\n      \"name\": \"Davi\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Dia do mês de 1 a 28'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.58 Aluguel todo mês: 90 com o contato Kage e o Davi",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{spAccountId}}\",\n  \"pixKey\": \"{{spPixKey}}\",\n  \"description\": \"Aluguel\",\n  \"total\": 90,\n  \"includeMe\": true,\n  \"dayOfMonth\": {{spRecurDay}},\n  \"validForDays\": 5,\n  \"participants\": [\n    {\n      \"pixKey\": \"{{sqPixKey}}\"\n    },\n    {\n      \"name\": \"Davi\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// o dia seguinte ao de hoje em Brasília (de 1 a 28): a divisão não sai na criação",
+                  "const today = new Date(Date.now() - 3 * 3600 * 1000).getUTCDate();",
+                  "pm.collectionVariables.set('spRecurDay', (today % 28) + 1);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.collectionVariables.set('spRecurId', r.id);",
+                  "pm.collectionVariables.set('spRecurNext', r.nextRunOn);",
+                  "pm.test('Campos', () => pm.expect(Object.keys(r)).to.eql(['id', 'accountId', 'pixKey', 'description', 'total', 'includeMe', 'dayOfMonth', 'validForDays', 'status', 'nextRunOn', 'createdAt', 'stoppedAt', 'participants', 'months']));",
+                  "pm.test('Ativa, no dia escolhido', () => { pm.expect(r.status).to.eql('ACTIVE'); pm.expect(r.dayOfMonth).to.eql(Number(pm.collectionVariables.get('spRecurDay'))); pm.expect(r.validForDays).to.eql(5); pm.expect(Number(r.nextRunOn.slice(8, 10))).to.eql(r.dayOfMonth); });",
+                  "pm.test('O dia não é hoje: nenhum mês ainda', () => pm.expect(r.months).to.eql([]));",
+                  "pm.test('Como foram informados', () => { pm.expect(r.participants[0].pixKey).to.eql(pm.collectionVariables.get('sqPixKey')); pm.expect(r.participants[0].name).to.eql(null); pm.expect(r.participants[1].name).to.eql('Davi'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.59 Gerar o mês no dia (backoffice)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/pix-splits/recurring/run?date={{spRecurNext}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "pix-splits",
+                "recurring",
+                "run"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "{{spRecurNext}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Gerou', () => pm.expect(pm.response.json().created).to.be.at.least(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.60 O histórico: o mês gerado, com quem deve",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{spRecurId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{spRecurId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const m = r.months[0];",
+                  "pm.collectionVariables.set('spRecurSplitId', m.splitId);",
+                  "pm.test('Um mês, o do dia', () => { pm.expect(r.months.length).to.eql(1); pm.expect(m.period).to.eql(pm.collectionVariables.get('spRecurNext').slice(0, 7)); pm.expect(m.status).to.eql('OPEN'); });",
+                  "pm.test('30 de cada um; quem organizou fica com a dele', () => { pm.expect(m.participantCount).to.eql(2); pm.expect(m.pending).to.eql(60); pm.expect(m.participants[1].name).to.eql('Davi'); pm.expect(m.participants.map(p => p.status)).to.eql(['OPEN', 'OPEN']); });",
+                  "pm.test('A próxima no mês seguinte', () => { const [y, mo, d] = pm.collectionVariables.get('spRecurNext').split('-').map(Number); const next = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`; pm.expect(r.nextRunOn).to.eql(`${next}-${String(d).padStart(2, '0')}`); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.61 A divisão do mês: \"Aluguel MM/aaaa\"",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spRecurSplitId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spRecurSplitId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "const [y, m] = pm.collectionVariables.get('spRecurNext').split('-');",
+                  "pm.test('Descrição com o mês', () => pm.expect(s.description).to.eql(`Aluguel ${m}/${y}`));",
+                  "pm.test('Quem organizou fica com 30', () => pm.expect(s.ownerAmount).to.eql(30));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.62 Aviso a quem organizou: a divisão do mês saiu",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?customerId={{spCustomerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "customerId",
+                  "value": "{{spCustomerId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 2000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const n = pm.response.json().notifications.filter(x => x.type === 'PIX_RECURRING_SPLIT_CREATED');",
+                  "const [y, m] = pm.collectionVariables.get('spRecurNext').split('-');",
+                  "pm.test('Um aviso', () => pm.expect(n.length).to.eql(1));",
+                  "pm.test('Título', () => pm.expect(n[0].title).to.eql(`Divisão do mês: Aluguel ${m}/${y}`));",
+                  "pm.test('Mensagem', () => pm.expect(n[0].message).to.include('R$ 60,00 no total. Quem é cliente Kage recebeu o pedido no app; mande o código aos outros pelo app.'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.63 Depositar 50 para o contato",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/accounts/{{sqAccountId}}/deposit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "accounts",
+                "{{sqAccountId}}",
+                "deposit"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.64 O contato paga a parte do mês com um toque",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{spIdemRecur}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/splits/{{spRecurSplitId}}/parts/1/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "splits",
+                "{{spRecurSplitId}}",
+                "parts",
+                "1",
+                "pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{sqAccountId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('spIdemRecur', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('O PIX saiu', () => pm.expect(pm.response.json().amount).to.eql(30));",
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.65 O histórico mostra quem pagou",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{spRecurId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{spRecurId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const m = pm.response.json().months[0];",
+                  "pm.test('O contato pagou; falta o Davi', () => { pm.expect(m.paidCount, 'o PIX conclui pelo RabbitMQ; se falhar, rode de novo').to.eql(1); pm.expect(m.received).to.eql(30); pm.expect(m.pending).to.eql(30); pm.expect(m.participants.map(p => p.status)).to.eql(['PAID', 'OPEN']); pm.expect(m.participants[0].paidAt).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.66 Rodar de novo no mesmo dia: nada",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/pix-splits/recurring/run?date={{spRecurNext}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "pix-splits",
+                "recurring",
+                "run"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "{{spRecurNext}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('O mês já saiu', () => pm.expect(pm.response.json().created).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.67 As divisões recorrentes de quem organizou",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits?accountId={{spAccountId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits"
+              ],
+              "query": [
+                {
+                  "key": "accountId",
+                  "value": "{{spAccountId}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('O aluguel na lista', () => pm.expect(pm.response.json().map(r => r.id)).to.include(pm.collectionVariables.get('spRecurId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.68 Parar o aluguel",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{spRecurId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{spRecurId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Parada, com o histórico', () => { pm.expect(r.status).to.eql('STOPPED'); pm.expect(r.nextRunOn).to.eql(null); pm.expect(r.stoppedAt).to.be.a('string'); pm.expect(r.months.length).to.eql(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.69 Parar de novo -> 422",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{spRecurId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{spRecurId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('A divisão recorrente já foi parada'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "43.70 Divisão recorrente que não existe -> 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pix/recurring-splits/{{$guid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pix",
+                "recurring-splits",
+                "{{$guid}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Mensagem', () => pm.expect(pm.response.json().message).to.eql('Divisão recorrente não encontrada'));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

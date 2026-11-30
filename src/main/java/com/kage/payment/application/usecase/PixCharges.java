@@ -86,14 +86,8 @@ public class PixCharges {
         if (validForDays != null && (validForDays < 1 || validForDays > MAX_VALID_DAYS)) {
             throw new ValidationException("Validade de 1 a " + MAX_VALID_DAYS + " dias");
         }
-        if (pixKey == null || pixKey.isBlank()) throw new ValidationException("Escolha a chave PIX que vai receber");
-        PixKey key = pixKeys.findByKeyValue(pixKey.strip())
-                .filter(k -> k.getAccountId().equals(accountId))
-                .orElseThrow(() -> new NotFoundException("Chave PIX não encontrada nesta conta"));
-        if (key.getKeyStatus() != PixKeyStatus.ACTIVE) throw new BusinessRuleException("A chave PIX não está ativa");
-        AccountHolderDirectory.Holder holder = holders.holderOf(accountId)
-                .orElseThrow(() -> new NotFoundException("Conta não encontrada"));
-        if (!holder.active()) throw new BusinessRuleException("A conta não está ativa");
+        PixKey key = receivingKey(accountId, pixKey);
+        AccountHolderDirectory.Holder holder = holders.holderOf(accountId).orElseThrow();
 
         BigDecimal value = amount == null ? null : validAmount(amount);
         String text = message == null || message.isBlank() ? null : message.strip();
@@ -114,6 +108,19 @@ public class PixCharges {
                 now, null, expiresAt);
         charges.insert(charge);
         return view(charge);
+    }
+
+    /** A chave que vai receber: tem de ser desta conta, ativa, e a conta também ativa. */
+    public PixKey receivingKey(UUID accountId, String pixKey) {
+        if (pixKey == null || pixKey.isBlank()) throw new ValidationException("Escolha a chave PIX que vai receber");
+        PixKey key = pixKeys.findByKeyValue(pixKey.strip())
+                .filter(k -> k.getAccountId().equals(accountId))
+                .orElseThrow(() -> new NotFoundException("Chave PIX não encontrada nesta conta"));
+        if (key.getKeyStatus() != PixKeyStatus.ACTIVE) throw new BusinessRuleException("A chave PIX não está ativa");
+        AccountHolderDirectory.Holder holder = holders.holderOf(accountId)
+                .orElseThrow(() -> new NotFoundException("Conta não encontrada"));
+        if (!holder.active()) throw new BusinessRuleException("A conta não está ativa");
+        return key;
     }
 
     public List<ChargeView> list(UUID accountId) {

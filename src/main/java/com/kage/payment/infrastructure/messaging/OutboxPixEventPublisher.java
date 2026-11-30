@@ -59,6 +59,18 @@ public class OutboxPixEventPublisher implements PixEventPublisher {
     }
 
     @Override
+    public void publishRecurringSplitCreated(com.kage.payment.application.usecase.PixRecurringSplits.MonthCreated c) {
+        outbox.publish("pix.exchange", "pix.split.recurring.created", new RecurringSplitCreatedEvent(c.recurringId(),
+                c.splitId(), c.accountId(), c.description(), c.names(), c.pending(), c.kageContacts(), DomainTime.instant()));
+    }
+
+    @Override
+    public void publishRecurringSplitFailed(com.kage.payment.application.usecase.PixRecurringSplits.MonthFailed f) {
+        outbox.publish("pix.exchange", "pix.split.recurring.failed", new RecurringSplitFailedEvent(f.recurringId(),
+                f.accountId(), f.description(), f.period(), f.reason(), f.nextRunOn(), DomainTime.instant()));
+    }
+
+    @Override
     public void publishSplitPartRequested(com.kage.payment.application.usecase.PixSplits.PartRequested r) {
         outbox.publish("pix.exchange", r.reminder() ? "pix.split.reminded" : "pix.split.requested",
                 new SplitPartRequestedEvent(r.splitId(), r.position(), r.debtorAccountId(), r.organizerName(), r.description(),
@@ -108,6 +120,14 @@ public class OutboxPixEventPublisher implements PixEventPublisher {
     public record SplitPartDeclinedEvent(java.util.UUID splitId, int position, java.util.UUID accountId, String name,
                                          String description, java.math.BigDecimal amount, String reason,
                                          java.math.BigDecimal pending, java.time.Instant occurredAt) {}
+
+    public record RecurringSplitCreatedEvent(java.util.UUID recurringId, java.util.UUID splitId, java.util.UUID accountId,
+                                             String description, java.util.List<String> names,
+                                             java.math.BigDecimal pending, int kageContacts, java.time.Instant occurredAt) {}
+
+    public record RecurringSplitFailedEvent(java.util.UUID recurringId, java.util.UUID accountId, String description,
+                                            String period, String reason, java.time.LocalDate nextRunOn,
+                                            java.time.Instant occurredAt) {}
 
     public record SplitCompletedEvent(java.util.UUID splitId, java.util.UUID accountId, String description,
                                       java.math.BigDecimal received, int participantCount, java.time.Instant occurredAt) {}
